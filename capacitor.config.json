@@ -1,0 +1,6 @@
+{
+  "appId": "com.pampam.maiyang",
+  "appName": "บัญชีไม้ยาง",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}
