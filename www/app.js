@@ -193,7 +193,7 @@ function plotStats(p) {
 const SIZES = { s: 'ต้นเล็ก', m: 'ต้นกลาง', l: 'ต้นใหญ่' };
 
 // ---------- photos ----------
-function compressImage(file, maxSide = 1400, q = 0.72) {
+function compressImage(file, maxSide = 1800, q = 0.8) {
   return new Promise((res, rej) => {
     const img = new Image(); const url = URL.createObjectURL(file);
     img.onload = () => {
@@ -208,16 +208,23 @@ function compressImage(file, maxSide = 1400, q = 0.72) {
 }
 // A photo picker block. Returns html; call bindPhoto(root, holder) after mount. holder.photo = data URL or file key.
 function photoBlock(label) {
-  return `<label class="photo-btn" id="photoBtn"><span id="photoPrev">📷</span><span id="photoLbl">${esc(label)}</span>
-    <input type="file" accept="image/*" capture="environment" id="photoIn" hidden></label>`;
+  return `<div class="photo-btn" id="photoBtn"><span id="photoPrev" class="pv">📷</span><span id="photoLbl" class="grow">${esc(label)}</span>
+    <label class="chip pick">📷 <span id="photoPick">ถ่ายรูป</span><input type="file" accept="image/*" capture="environment" id="photoIn" hidden></label></div>`;
 }
 async function bindPhoto(root, holder) {
+  let src = null;
   const show = async () => {
     if (!holder.photo) return;
-    const src = holder.photo.startsWith('data:') ? holder.photo : await DB.get('files', holder.photo);
-    if (src) { $('#photoPrev', root).innerHTML = `<img src="${src}" alt="">`; $('#photoLbl', root).textContent = 'แตะเพื่อเปลี่ยนรูป'; }
+    src = holder.photo.startsWith('data:') ? holder.photo : await DB.get('files', holder.photo);
+    if (src) {
+      $('#photoPrev', root).innerHTML = `<img src="${src}" alt="">`;
+      $('#photoLbl', root).textContent = 'แตะรูปเพื่อดูเต็มจอ';
+      $('#photoPick', root).textContent = 'เปลี่ยนรูป';
+    }
   };
   await show();
+  const open = () => { if (src) showImage(src); };
+  $('#photoPrev', root).onclick = open; $('#photoLbl', root).onclick = open;
   $('#photoIn', root).onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try { holder.photo = await compressImage(f); holder.photoChanged = true; await show(); } catch { toast('เปิดรูปไม่ได้'); }
@@ -231,7 +238,54 @@ async function storePhoto(rec, holder) {
 async function dropPhoto(rec) { if (rec && rec.photo) { try { await DB.del('files', rec.photo); } catch { /* ignore */ } } }
 async function viewPhoto(key) {
   const src = await DB.get('files', key); if (!src) return toast('ไม่พบรูป');
-  swapSheet(() => openSheet(`<h2>รูป<button class="x" data-close>×</button></h2><img class="photo-full" src="${src}" alt="">`));
+  showImage(src);
+}
+
+// ---------- full-screen photo viewer: pinch or double-tap to zoom, back button closes ----------
+let viewerOpen = false;
+function showImage(src) {
+  let v = $('#viewer');
+  if (!v) {
+    v = document.createElement('div'); v.id = 'viewer'; v.className = 'viewer';
+    v.innerHTML = `<div class="vscroll"><img alt=""></div>
+      <div class="vbar"><button type="button" data-vz="-">−</button><button type="button" data-vz="+">＋</button><button type="button" class="vclose" data-vclose>✕ ปิด</button></div>`;
+    document.body.appendChild(v);
+    const sc = $('.vscroll', v), img = $('img', v);
+    let scale = 1;
+    const setScale = (n, cx, cy) => {
+      const old = scale; scale = Math.min(5, Math.max(1, n));
+      const r = sc.getBoundingClientRect(); cx = cx ?? r.width / 2; cy = cy ?? r.height / 2;
+      const fx = (sc.scrollLeft + cx) / old, fy = (sc.scrollTop + cy) / old;
+      img.style.width = scale * 100 + '%';
+      sc.classList.toggle('zoomed', scale > 1);
+      sc.scrollLeft = fx * scale - cx; sc.scrollTop = fy * scale - cy;
+    };
+    v._reset = () => { scale = 1; img.style.width = '100%'; sc.classList.remove('zoomed'); sc.scrollTo(0, 0); };
+    $$('[data-vz]', v).forEach((b) => (b.onclick = () => setScale(scale * (b.dataset.vz === '+' ? 1.6 : 1 / 1.6))));
+    $('[data-vclose]', v).onclick = () => history.back();
+    let lastTap = 0;
+    img.addEventListener('click', (e) => {
+      const now = Date.now();
+      if (now - lastTap < 320) { const r = sc.getBoundingClientRect(); setScale(scale > 1 ? 1 : 2.5, e.clientX - r.left, e.clientY - r.top); lastTap = 0; } else lastTap = now;
+    });
+    let pinch = null;
+    sc.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        const [a, b] = e.touches, r = sc.getBoundingClientRect();
+        pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), s: scale, cx: (a.clientX + b.clientX) / 2 - r.left, cy: (a.clientY + b.clientY) / 2 - r.top };
+      }
+    }, { passive: true });
+    sc.addEventListener('touchmove', (e) => {
+      if (pinch && e.touches.length === 2) {
+        e.preventDefault();
+        const [a, b] = e.touches;
+        setScale(pinch.s * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d, pinch.cx, pinch.cy);
+      }
+    }, { passive: false });
+    sc.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinch = null; });
+  }
+  $('img', v).src = src; v._reset(); v.hidden = false; viewerOpen = true;
+  history.pushState({ viewer: true }, '');
 }
 
 // ---------- share / files ----------
@@ -268,6 +322,7 @@ function openSheet(html, onMount) {
 function closeSheet() { if (sheetOpen) history.back(); }
 function swapSheet(fn) { if (!sheetOpen) return fn(); closeSheet(); setTimeout(fn, 80); }
 window.addEventListener('popstate', () => {
+  if (viewerOpen) { viewerOpen = false; $('#viewer').hidden = true; return; }
   if (sheetOpen) {
     sheetOpen = false; $('#sheetWrap').hidden = true; $('#sheetBody').innerHTML = ''; document.body.style.overflow = '';
   }
@@ -366,7 +421,7 @@ function saleRow(s, showDate = false) {
   return `<div class="row" data-sale="${s.id}"><span class="ic">${KINDS[s.kind].e}</span><div class="grow">
     <div class="t">${KINDS[s.kind].name} ${wt(s.tons)} ${s.paid ? '' : '<span class="tag owe">ยังไม่ได้เงิน</span>'}</div>
     <div class="s">${showDate ? thDate(s.date) + ' · ' : ''}${esc([millName(s.millId), plotName(s.plotId)].filter(Boolean).join(' · '))}</div></div>
-    <span class="am in">+${fmt(s.amount)}</span></div>`;
+    ${s.photo ? `<button type="button" class="photo-tag" data-photo="${s.photo}" aria-label="ดูรูป">🖼</button>` : ''}<span class="am in">+${fmt(s.amount)}</span></div>`;
 }
 function expRow(e, showDate = false) {
   const c = CATS[e.cat];
@@ -374,9 +429,10 @@ function expRow(e, showDate = false) {
   return `<div class="row" data-exp="${e.id}"><span class="ic">${c.e}</span><div class="grow">
     <div class="t">${c.name}${e.note ? ' · ' + esc(e.note) : ''}</div>
     <div class="s">${showDate ? thDate(e.date) + ' · ' : ''}${owner ? 'ค่าซื้อแปลง ' + esc(plotName(e.plotId)) + ' (คิดในกำไรของแปลง)' : esc(plotName(e.plotId))}</div></div>
-    <span class="am ${owner ? 'muted' : 'out'}">${owner ? '' : '−'}${fmt(e.amount)}</span></div>`;
+    ${e.photo ? `<button type="button" class="photo-tag" data-photo="${e.photo}" aria-label="ดูรูป">🖼</button>` : ''}<span class="am ${owner ? 'muted' : 'out'}">${owner ? '' : '−'}${fmt(e.amount)}</span></div>`;
 }
 function bindRows(root) {
+  $$('[data-photo]', root).forEach((el) => (el.onclick = (ev) => { ev.stopPropagation(); viewPhoto(el.dataset.photo); }));
   $$('[data-sale]', root).forEach((el) => (el.onclick = () => saleSheet(S.sales.find((x) => x.id === el.dataset.sale))));
   $$('[data-exp]', root).forEach((el) => (el.onclick = () => { const e = S.expenses.find((x) => x.id === el.dataset.exp); expenseSheet(e.cat, e); }));
   $$('[data-wage]', root).forEach((el) => (el.onclick = () => wageSheet(el.dataset.wage)));

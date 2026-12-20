@@ -56,7 +56,7 @@ function saleRow(s, showDate = false) {
   return `<div class="row" data-sale="${s.id}"><span class="ic">${KINDS[s.kind].e}</span><div class="grow">
     <div class="t">${KINDS[s.kind].name} ${wt(s.tons)} ${s.paid ? '' : '<span class="tag owe">ยังไม่ได้เงิน</span>'}</div>
     <div class="s">${showDate ? thDate(s.date) + ' · ' : ''}${esc([millName(s.millId), plotName(s.plotId)].filter(Boolean).join(' · '))}</div></div>
-    <span class="am in">+${fmt(s.amount)}</span></div>`;
+    ${s.photo ? `<button type="button" class="photo-tag" data-photo="${s.photo}" aria-label="ดูรูป">🖼</button>` : ''}<span class="am in">+${fmt(s.amount)}</span></div>`;
 }
 function expRow(e, showDate = false) {
   const c = CATS[e.cat];
@@ -64,9 +64,10 @@ function expRow(e, showDate = false) {
   return `<div class="row" data-exp="${e.id}"><span class="ic">${c.e}</span><div class="grow">
     <div class="t">${c.name}${e.note ? ' · ' + esc(e.note) : ''}</div>
     <div class="s">${showDate ? thDate(e.date) + ' · ' : ''}${owner ? 'ค่าซื้อแปลง ' + esc(plotName(e.plotId)) + ' (คิดในกำไรของแปลง)' : esc(plotName(e.plotId))}</div></div>
-    <span class="am ${owner ? 'muted' : 'out'}">${owner ? '' : '−'}${fmt(e.amount)}</span></div>`;
+    ${e.photo ? `<button type="button" class="photo-tag" data-photo="${e.photo}" aria-label="ดูรูป">🖼</button>` : ''}<span class="am ${owner ? 'muted' : 'out'}">${owner ? '' : '−'}${fmt(e.amount)}</span></div>`;
 }
 function bindRows(root) {
+  $$('[data-photo]', root).forEach((el) => (el.onclick = (ev) => { ev.stopPropagation(); viewPhoto(el.dataset.photo); }));
   $$('[data-sale]', root).forEach((el) => (el.onclick = () => saleSheet(S.sales.find((x) => x.id === el.dataset.sale))));
   $$('[data-exp]', root).forEach((el) => (el.onclick = () => { const e = S.expenses.find((x) => x.id === el.dataset.exp); expenseSheet(e.cat, e); }));
   $$('[data-wage]', root).forEach((el) => (el.onclick = () => wageSheet(el.dataset.wage)));

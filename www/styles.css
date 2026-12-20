@@ -211,3 +211,18 @@ select.input { appearance: auto; }
 .hint { font-size: 15px; color: var(--muted); margin: -6px 2px 14px; }
 .center { text-align: center; }
 .mt { margin-top: 12px; }
+
+/* photo picker + full-screen viewer */
+.photo-btn { cursor: default; }
+.photo-btn .pv { font-size: 26px; cursor: pointer; }
+.photo-btn .pv img { width: 72px; height: 72px; }
+.photo-btn .grow { flex: 1; cursor: pointer; }
+.photo-btn .pick { white-space: nowrap; color: var(--brand); border-color: var(--brand); font-weight: 600; }
+.photo-tag { border: 1px solid var(--line); background: var(--card); border-radius: 10px; font-size: 20px; padding: 4px 8px; cursor: pointer; }
+.viewer { position: fixed; inset: 0; z-index: 90; background: #000; display: flex; flex-direction: column; }
+.vscroll { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; touch-action: pan-x pan-y; }
+.vscroll.zoomed { display: block; }
+.vscroll img { width: 100%; height: auto; display: block; margin: auto; }
+.vbar { display: flex; gap: 10px; padding: 10px 14px calc(14px + var(--safe-bottom)); background: #111; }
+.vbar button { flex: 1; height: 54px; border-radius: 12px; border: 0; background: #2a2a2a; color: #fff; font-size: 24px; cursor: pointer; }
+.vbar .vclose { flex: 2; background: var(--brand); font-size: 20px; font-weight: 700; }
