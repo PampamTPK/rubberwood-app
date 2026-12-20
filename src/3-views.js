@@ -24,7 +24,7 @@ function viewSummary() {
     <div class="money net ${netCls}"><div class="lb">${netCls === 'zero' ? 'ยังไม่มีรายการ' : T.net >= 0 ? `${isNow ? 'เดือนนี้' : 'เดือนนั้น'}เหลือ: กำไร` : `${isNow ? 'เดือนนี้' : 'เดือนนั้น'}: ขาดทุน`}</div><div class="am">${money(T.net)}</div></div>
     ${unpaid.length ? `<div class="notice owe" id="unpaidBtn"><span>⏳</span><span class="grow">โรงงานยังไม่จ่าย ${unpaid.length} เที่ยว <b>${money(sum(unpaid, (x) => x.amount))}</b></span><span class="chev">›</span></div>` : ''}
     <div class="card"><h3>🪵 ขายไม้</h3>
-      ${Object.keys(KINDS).map((kk) => { const v = k(kk); return `<div class="kv"><span class="k">${KINDS[kk].name} ${tons(v.t)}</span><span class="v">${fmt(v.a)}</span></div>`; }).join('')}
+      ${Object.keys(KINDS).map((kk) => { const v = k(kk); return `<div class="kv"><span class="k">${KINDS[kk].name} ${wtBig(v.t)}</span><span class="v">${fmt(v.a)}</span></div>`; }).join('')}
       <div class="kv total"><span class="k">รวม</span><span class="v">${money(T.sold)}</span></div>
     </div>
     <div class="card"><h3>💸 จ่ายไป</h3>
@@ -147,8 +147,8 @@ function pastPlotsSheet() {
       return `<div class="card" data-goplot="${p.id}" style="cursor:pointer"><h3>${esc(p.name)} ${p.status === 'cutting' ? '<span class="status-pill cutting">ยังตัดอยู่</span>' : ''}</h3>
         ${plotFacts(p) ? `<p class="hint" style="margin:-4px 0 6px">${esc(plotFacts(p))}</p>` : ''}
         <div class="kv"><span class="k">ซื้อมา</span><span class="v">${st.buyCost ? money(st.buyCost) : '-'}</span></div>
-        <div class="kv"><span class="k">ได้ไม้</span><span class="v">${tons(t)}${t ? `<br><small style="font-weight:500;color:var(--muted)">ท่อน ${fmt(st.t.log)} · ฟืน ${fmt(st.t.fire)}</small>` : ''}</span></div>
-        ${num(p.rai) && t ? `<div class="kv"><span class="k">เฉลี่ยต่อไร่</span><span class="v">${tons(t / num(p.rai))}</span></div>` : ''}
+        <div class="kv"><span class="k">ได้ไม้</span><span class="v">${wtBig(t)}${t ? `<br><small style="font-weight:500;color:var(--muted)">ท่อน ${wt(st.t.log)} · ฟืน ${wt(st.t.fire)}</small>` : ''}</span></div>
+        ${num(p.rai) && t ? `<div class="kv"><span class="k">เฉลี่ยต่อไร่</span><span class="v">${wtBig(t / num(p.rai))}</span></div>` : ''}
         ${st.days ? `<div class="kv"><span class="k">ตัด</span><span class="v">${st.days} วัน</span></div>` : ''}
         <div class="kv"><span class="k">${st.profit >= 0 ? 'กำไร' : 'ขาดทุน'}</span><span class="v" style="color:${st.profit >= 0 ? 'var(--in)' : 'var(--out)'}">${money(st.profit)}</span></div>
       </div>`;
@@ -193,11 +193,11 @@ function viewPlot(id) {
       <button class="btn secondary small mt" id="payOwner">🤝 บันทึกจ่ายเจ้าของสวน</button>
     </div>
     ${totalAct || guess ? `<div class="card"><h3>🪵 ไม้ที่ขายแล้ว</h3>
-      <div class="kv"><span class="k">ไม้ท่อน</span><span class="v">${tons(st.t.log)}</span></div>
-      <div class="kv"><span class="k">ไม้ฟืน</span><span class="v">${tons(st.t.fire)}</span></div>
-      <div class="kv total"><span class="k">รวม</span><span class="v">${tons(totalAct)}</span></div>
+      <div class="kv"><span class="k">ไม้ท่อน</span><span class="v">${wtBig(st.t.log)}</span></div>
+      <div class="kv"><span class="k">ไม้ฟืน</span><span class="v">${wtBig(st.t.fire)}</span></div>
+      <div class="kv total"><span class="k">รวม</span><span class="v">${wtBig(totalAct)}</span></div>
       ${guess ? `<p class="hint mt" style="margin-bottom:2px">ประเมินไว้ประมาณ ${tons(guess)} · ได้แล้ว ${Math.round((totalAct / guess) * 100)}%</p><div class="bar"><i style="width:${Math.min(100, (totalAct / guess) * 100)}%"></i></div>` : ''}
-      ${num(p.rai) && totalAct ? `<p class="hint mt" style="margin-bottom:0">เฉลี่ย ${tons(totalAct / num(p.rai))} ต่อไร่</p>` : ''}
+      ${num(p.rai) && totalAct ? `<p class="hint mt" style="margin-bottom:0">เฉลี่ย ${wtBig(totalAct / num(p.rai))} ต่อไร่</p>` : ''}
     </div>` : ''}
     <div class="card"><h3>💰 กำไรของแปลงนี้${['done', 'closed'].includes(p.status) ? '' : ' (ถึงตอนนี้)'}</h3>
       <div class="kv"><span class="k">ขายได้</span><span class="v" style="color:var(--in)">+${fmt(st.sold)}</span></div>
@@ -339,9 +339,9 @@ function viewSettings() {
 }
 function exportCSV() {
   const q = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const rows = [['วันที่', 'ประเภท', 'รายละเอียด', 'แปลง', 'ตัน', 'ราคา/ตัน', 'เงินเข้า', 'เงินออก', 'หมายเหตุ']];
+  const rows = [['วันที่', 'ประเภท', 'รายละเอียด', 'แปลง', 'กก.', 'ราคา/ตัน', 'เงินเข้า', 'เงินออก', 'หมายเหตุ']];
   const all = [
-    ...S.sales.map((s) => [s.date, 'ขายไม้', `${KINDS[s.kind].name} · ${millName(s.millId)}${s.paid ? '' : ' (ยังไม่ได้เงิน)'}`, plotName(s.plotId), s.tons, s.price, s.amount, '', s.note]),
+    ...S.sales.map((s) => [s.date, 'ขายไม้', `${KINDS[s.kind].name} · ${millName(s.millId)}${s.paid ? '' : ' (ยังไม่ได้เงิน)'}`, plotName(s.plotId), s.kg ?? kgOf(s.tons), s.price, s.amount, '', s.note]),
     ...S.expenses.map((e) => [e.date, CATS[e.cat].name, '', plotName(e.plotId), '', '', '', e.amount, e.note]),
     ...S.wages.map((w) => [w.date, 'ค่าแรง', workerName(w.workerId), plotName(w.plotId), '', '', '', w.amount, '']),
     ...S.workerPays.map((p) => [p.date, 'ให้เงินลูกน้อง (หักค่าแรง)', workerName(p.workerId), '', '', '', '', '', `${p.amount} ${p.note || ''}`]),

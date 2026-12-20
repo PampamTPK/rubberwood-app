@@ -13,6 +13,12 @@ const r2 = (n) => Math.round((n || 0) * 100) / 100;
 const money = (n) => nf.format(Math.abs(r2(n))) + ' บาท';
 const fmt = (n) => nf.format(r2(n));
 const tons = (n) => nf.format(Math.round((n || 0) * 1000) / 1000) + ' ตัน';
+// Weights are kept in tons internally (t) and shown in kilograms, the unit on the weigh ticket.
+const kgOf = (t) => Math.round((t || 0) * 1000);
+const wt = (t) => new Intl.NumberFormat('th-TH').format(kgOf(t)) + ' กก.';
+const wtBig = (t) => wt(t) + (t >= 1 ? ` (${tons(t)})` : '');
+// The wood yard always rounds the money down to whole baht: 2,270 kg × 1,318 บาท/ตัน = 2,991.86 → 2,991
+const saleAmount = (kg, pricePerTon) => Math.floor(Math.round(kg * pricePerTon * 100) / 100 / 1000 + 1e-9);
 const pad = (n) => String(n).padStart(2, '0');
 const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const todayISO = () => isoOf(new Date());
@@ -73,6 +79,7 @@ async function load() {
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* ignore */ }
   const saved = await DB.get('kv', 'state');
   if (saved) { S = Object.assign(freshState(), saved); S.settings = { ...freshState().settings, ...(saved.settings || {}) }; }
+  for (const s of S.sales) if (s.kg == null) s.kg = kgOf(s.tons);
 }
 async function save() { await DB.put('kv', 'state', S); }
 
@@ -294,7 +301,7 @@ function viewHome() {
     ${cp ? `<div class="notice info" id="plotPick"><span>🌳</span><span class="grow">กำลังตัด: <b>${esc(cp.name)}</b></span><span class="chev">›</span></div>`
     : `<div class="notice owe" id="plotPick"><span>🌳</span><span class="grow">ยังไม่ได้เลือกแปลงที่กำลังตัด แตะเพื่อเลือก</span><span class="chev">›</span></div>`}
     <div class="money in"><div class="lb">ขายได้</div><div class="am">${money(T.sold)}</div>
-      ${T.sales.length ? `<div class="sub">${['log', 'fire'].filter((k) => tonsBy(k)).map((k) => `${KINDS[k].name} ${tons(tonsBy(k))}`).join(' · ')}</div>` : ''}</div>
+      ${T.sales.length ? `<div class="sub">${['log', 'fire'].filter((k) => tonsBy(k)).map((k) => `${KINDS[k].name} ${wt(tonsBy(k))}`).join(' · ')}</div>` : ''}</div>
     <div class="money out"><div class="lb">จ่ายไป</div><div class="am">${money(T.spent)}</div>
       ${T.spent ? `<div class="sub">${[T.wageSum ? `ค่าแรง ${fmt(T.wageSum)}` : '', T.runExp ? `อื่นๆ ${fmt(T.runExp)}` : ''].filter(Boolean).join(' · ')}</div>` : ''}</div>
     <div class="money net ${netCls}"><div class="lb">${netLabel}</div><div class="am">${netCls === 'zero' ? '0 บาท' : money(T.net)}</div></div>
@@ -316,7 +323,7 @@ function viewHome() {
 }
 function saleRow(s, showDate = false) {
   return `<div class="row" data-sale="${s.id}"><span class="ic">${KINDS[s.kind].e}</span><div class="grow">
-    <div class="t">${KINDS[s.kind].name} ${tons(s.tons)} ${s.paid ? '' : '<span class="tag owe">ยังไม่ได้เงิน</span>'}</div>
+    <div class="t">${KINDS[s.kind].name} ${wt(s.tons)} ${s.paid ? '' : '<span class="tag owe">ยังไม่ได้เงิน</span>'}</div>
     <div class="s">${showDate ? thDate(s.date) + ' · ' : ''}${esc([millName(s.millId), plotName(s.plotId)].filter(Boolean).join(' · '))}</div></div>
     <span class="am in">+${fmt(s.amount)}</span></div>`;
 }
@@ -352,7 +359,7 @@ function dateField(val) {
 // ---------- ขายไม้ ----------
 function saleSheet(rec) {
   const h = rec ? { ...rec } : {
-    kind: 'log', tons: '', price: '', plotId: curPlot()?.id || null, millId: millById(S.settings.lastMillId) ? S.settings.lastMillId : (S.mills[0]?.id || null),
+    kind: 'log', kg: '', price: '', plotId: curPlot()?.id || null, millId: millById(S.settings.lastMillId) ? S.settings.lastMillId : (S.mills[0]?.id || null),
     paid: true, date: viewDate, note: '', photo: null,
   };
   const millsHtml = () => `${S.mills.map((m) => `<button type="button" class="chip ${m.id === h.millId ? 'on' : ''}" data-mid="${m.id}">${esc(m.name)}</button>`).join('')}<button type="button" class="chip" id="addMill">＋ เพิ่มโรงงาน</button>`;
@@ -361,10 +368,10 @@ function saleSheet(rec) {
     <div class="choice-grid">
       ${Object.entries(KINDS).map(([k, v]) => `<button type="button" class="choice ${h.kind === k ? 'on' : ''}" data-kind="${k}"><span class="e">${v.e}</span>${v.name}</button>`).join('')}
     </div>
-    <div class="field"><label>น้ำหนัก (ตัน) ตามใบชั่ง</label><input class="input big" id="fTons" inputmode="decimal" placeholder="0" value="${h.tons || ''}"></div>
+    <div class="field"><label>น้ำหนัก (กิโลกรัม) ตามใบชั่ง</label><input class="input big" id="fTons" inputmode="decimal" placeholder="0" value="${h.kg || (h.tons ? kgOf(h.tons) : '')}"></div>
     <div class="field"><label>ราคาต่อตัน (บาท) ตามใบชั่งวันนี้</label><input class="input" id="fPrice" inputmode="decimal" placeholder="0" value="${h.price || ''}"></div>
     <div class="chips" id="priceHint" style="margin-top:-6px"></div>
-    <div class="result"><div class="lb">ได้เงิน</div><div class="am" id="fAmt">0 บาท</div></div>
+    <div class="result"><div class="lb">ได้เงิน (ปัดเศษสตางค์ทิ้งแบบลานไม้)</div><div class="am" id="fAmt">0 บาท</div></div>
     <div class="field"><label>ขายให้โรงงาน</label><div class="chips" id="millChips">${millsHtml()}</div></div>
     <div class="field"><label>ไม้จากแปลง</label>${plotChips(h.plotId)}</div>
     <div class="toggle" id="paidT"><button type="button" data-v="1" class="${h.paid ? 'on' : ''}">ได้เงินแล้ว</button><button type="button" data-v="0" class="${h.paid ? '' : 'on'}">ยังไม่ได้เงิน</button></div>
@@ -374,7 +381,7 @@ function saleSheet(rec) {
     <button class="btn" id="saveBtn">บันทึก</button>
     ${rec ? '<button class="btn danger" id="delBtn">ลบรายการนี้</button>' : ''}
   `, (root) => {
-    const amt = () => r2(num($('#fTons', root).value) * num($('#fPrice', root).value));
+    const amt = () => saleAmount(num($('#fTons', root).value), num($('#fPrice', root).value));
     const upd = () => { $('#fAmt', root).textContent = money(amt()); };
     // Show the last real price for this mill and wood as a hint only; prices change daily.
     const refillPrice = () => {
@@ -399,11 +406,11 @@ function saleSheet(rec) {
     bindChips(root, '#paidT button', (b) => { h.paid = b.dataset.v === '1'; });
     bindPhoto(root, h);
     $('#saveBtn', root).onclick = async () => {
-      const t = num($('#fTons', root).value), p = num($('#fPrice', root).value);
-      if (!t) { toast('กรอกน้ำหนักก่อน'); $('#fTons', root).focus(); return; }
+      const kg = num($('#fTons', root).value), t = kg / 1000, p = num($('#fPrice', root).value);
+      if (!kg) { toast('กรอกน้ำหนักก่อน'); $('#fTons', root).focus(); return; }
       if (!p) { toast('กรอกราคาต่อตันก่อน'); $('#fPrice', root).focus(); return; }
       const r = rec || { id: uid(), t: new Date().toISOString() };
-      Object.assign(r, { kind: h.kind, tons: t, price: p, amount: r2(t * p), plotId: h.plotId, millId: h.millId, paid: h.paid, note: $('#fNote', root).value.trim(), date: $('#fDate', root).value || viewDate });
+      Object.assign(r, { kind: h.kind, kg, tons: t, price: p, amount: saleAmount(kg, p), plotId: h.plotId, millId: h.millId, paid: h.paid, note: $('#fNote', root).value.trim(), date: $('#fDate', root).value || viewDate });
       await storePhoto(r, h);
       if (!rec) S.sales.push(r);
       if (millById(h.millId)) S.settings.lastMillId = h.millId;
@@ -587,7 +594,7 @@ function unpaidSheet() {
   openSheet(`
     <h2>⏳ โรงงานยังไม่จ่าย<button class="x" data-close>×</button></h2>
     <p class="hint">เมื่อได้เงินแล้ว กด "ได้เงินแล้ว" ที่รายการนั้น</p>
-    <div class="list">${list.map((s) => `<div class="row"><div class="grow"><div class="t">${KINDS[s.kind].name} ${tons(s.tons)} · ${fmt(s.amount)} บาท</div><div class="s">${thDate(s.date)} · ${esc(millName(s.millId) || 'ไม่ระบุโรงงาน')}</div></div><button class="btn small" data-paid="${s.id}">ได้เงินแล้ว</button></div>`).join('') || '<div class="empty">ไม่มีค้าง</div>'}</div>
+    <div class="list">${list.map((s) => `<div class="row"><div class="grow"><div class="t">${KINDS[s.kind].name} ${wt(s.tons)} · ${fmt(s.amount)} บาท</div><div class="s">${thDate(s.date)} · ${esc(millName(s.millId) || 'ไม่ระบุโรงงาน')}</div></div><button class="btn small" data-paid="${s.id}">ได้เงินแล้ว</button></div>`).join('') || '<div class="empty">ไม่มีค้าง</div>'}</div>
   `, (root) => {
     $$('[data-paid]', root).forEach((b) => (b.onclick = async () => {
       const s = S.sales.find((x) => x.id === b.dataset.paid); s.paid = true; s.paidDate = todayISO(); await save();
@@ -639,7 +646,7 @@ function viewSummary() {
     <div class="money net ${netCls}"><div class="lb">${netCls === 'zero' ? 'ยังไม่มีรายการ' : T.net >= 0 ? `${isNow ? 'เดือนนี้' : 'เดือนนั้น'}เหลือ: กำไร` : `${isNow ? 'เดือนนี้' : 'เดือนนั้น'}: ขาดทุน`}</div><div class="am">${money(T.net)}</div></div>
     ${unpaid.length ? `<div class="notice owe" id="unpaidBtn"><span>⏳</span><span class="grow">โรงงานยังไม่จ่าย ${unpaid.length} เที่ยว <b>${money(sum(unpaid, (x) => x.amount))}</b></span><span class="chev">›</span></div>` : ''}
     <div class="card"><h3>🪵 ขายไม้</h3>
-      ${Object.keys(KINDS).map((kk) => { const v = k(kk); return `<div class="kv"><span class="k">${KINDS[kk].name} ${tons(v.t)}</span><span class="v">${fmt(v.a)}</span></div>`; }).join('')}
+      ${Object.keys(KINDS).map((kk) => { const v = k(kk); return `<div class="kv"><span class="k">${KINDS[kk].name} ${wtBig(v.t)}</span><span class="v">${fmt(v.a)}</span></div>`; }).join('')}
       <div class="kv total"><span class="k">รวม</span><span class="v">${money(T.sold)}</span></div>
     </div>
     <div class="card"><h3>💸 จ่ายไป</h3>
@@ -762,8 +769,8 @@ function pastPlotsSheet() {
       return `<div class="card" data-goplot="${p.id}" style="cursor:pointer"><h3>${esc(p.name)} ${p.status === 'cutting' ? '<span class="status-pill cutting">ยังตัดอยู่</span>' : ''}</h3>
         ${plotFacts(p) ? `<p class="hint" style="margin:-4px 0 6px">${esc(plotFacts(p))}</p>` : ''}
         <div class="kv"><span class="k">ซื้อมา</span><span class="v">${st.buyCost ? money(st.buyCost) : '-'}</span></div>
-        <div class="kv"><span class="k">ได้ไม้</span><span class="v">${tons(t)}${t ? `<br><small style="font-weight:500;color:var(--muted)">ท่อน ${fmt(st.t.log)} · ฟืน ${fmt(st.t.fire)}</small>` : ''}</span></div>
-        ${num(p.rai) && t ? `<div class="kv"><span class="k">เฉลี่ยต่อไร่</span><span class="v">${tons(t / num(p.rai))}</span></div>` : ''}
+        <div class="kv"><span class="k">ได้ไม้</span><span class="v">${wtBig(t)}${t ? `<br><small style="font-weight:500;color:var(--muted)">ท่อน ${wt(st.t.log)} · ฟืน ${wt(st.t.fire)}</small>` : ''}</span></div>
+        ${num(p.rai) && t ? `<div class="kv"><span class="k">เฉลี่ยต่อไร่</span><span class="v">${wtBig(t / num(p.rai))}</span></div>` : ''}
         ${st.days ? `<div class="kv"><span class="k">ตัด</span><span class="v">${st.days} วัน</span></div>` : ''}
         <div class="kv"><span class="k">${st.profit >= 0 ? 'กำไร' : 'ขาดทุน'}</span><span class="v" style="color:${st.profit >= 0 ? 'var(--in)' : 'var(--out)'}">${money(st.profit)}</span></div>
       </div>`;
@@ -808,11 +815,11 @@ function viewPlot(id) {
       <button class="btn secondary small mt" id="payOwner">🤝 บันทึกจ่ายเจ้าของสวน</button>
     </div>
     ${totalAct || guess ? `<div class="card"><h3>🪵 ไม้ที่ขายแล้ว</h3>
-      <div class="kv"><span class="k">ไม้ท่อน</span><span class="v">${tons(st.t.log)}</span></div>
-      <div class="kv"><span class="k">ไม้ฟืน</span><span class="v">${tons(st.t.fire)}</span></div>
-      <div class="kv total"><span class="k">รวม</span><span class="v">${tons(totalAct)}</span></div>
+      <div class="kv"><span class="k">ไม้ท่อน</span><span class="v">${wtBig(st.t.log)}</span></div>
+      <div class="kv"><span class="k">ไม้ฟืน</span><span class="v">${wtBig(st.t.fire)}</span></div>
+      <div class="kv total"><span class="k">รวม</span><span class="v">${wtBig(totalAct)}</span></div>
       ${guess ? `<p class="hint mt" style="margin-bottom:2px">ประเมินไว้ประมาณ ${tons(guess)} · ได้แล้ว ${Math.round((totalAct / guess) * 100)}%</p><div class="bar"><i style="width:${Math.min(100, (totalAct / guess) * 100)}%"></i></div>` : ''}
-      ${num(p.rai) && totalAct ? `<p class="hint mt" style="margin-bottom:0">เฉลี่ย ${tons(totalAct / num(p.rai))} ต่อไร่</p>` : ''}
+      ${num(p.rai) && totalAct ? `<p class="hint mt" style="margin-bottom:0">เฉลี่ย ${wtBig(totalAct / num(p.rai))} ต่อไร่</p>` : ''}
     </div>` : ''}
     <div class="card"><h3>💰 กำไรของแปลงนี้${['done', 'closed'].includes(p.status) ? '' : ' (ถึงตอนนี้)'}</h3>
       <div class="kv"><span class="k">ขายได้</span><span class="v" style="color:var(--in)">+${fmt(st.sold)}</span></div>
@@ -954,9 +961,9 @@ function viewSettings() {
 }
 function exportCSV() {
   const q = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const rows = [['วันที่', 'ประเภท', 'รายละเอียด', 'แปลง', 'ตัน', 'ราคา/ตัน', 'เงินเข้า', 'เงินออก', 'หมายเหตุ']];
+  const rows = [['วันที่', 'ประเภท', 'รายละเอียด', 'แปลง', 'กก.', 'ราคา/ตัน', 'เงินเข้า', 'เงินออก', 'หมายเหตุ']];
   const all = [
-    ...S.sales.map((s) => [s.date, 'ขายไม้', `${KINDS[s.kind].name} · ${millName(s.millId)}${s.paid ? '' : ' (ยังไม่ได้เงิน)'}`, plotName(s.plotId), s.tons, s.price, s.amount, '', s.note]),
+    ...S.sales.map((s) => [s.date, 'ขายไม้', `${KINDS[s.kind].name} · ${millName(s.millId)}${s.paid ? '' : ' (ยังไม่ได้เงิน)'}`, plotName(s.plotId), s.kg ?? kgOf(s.tons), s.price, s.amount, '', s.note]),
     ...S.expenses.map((e) => [e.date, CATS[e.cat].name, '', plotName(e.plotId), '', '', '', e.amount, e.note]),
     ...S.wages.map((w) => [w.date, 'ค่าแรง', workerName(w.workerId), plotName(w.plotId), '', '', '', w.amount, '']),
     ...S.workerPays.map((p) => [p.date, 'ให้เงินลูกน้อง (หักค่าแรง)', workerName(p.workerId), '', '', '', '', '', `${p.amount} ${p.note || ''}`]),

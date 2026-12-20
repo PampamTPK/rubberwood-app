@@ -32,7 +32,7 @@ function viewHome() {
     ${cp ? `<div class="notice info" id="plotPick"><span>🌳</span><span class="grow">กำลังตัด: <b>${esc(cp.name)}</b></span><span class="chev">›</span></div>`
     : `<div class="notice owe" id="plotPick"><span>🌳</span><span class="grow">ยังไม่ได้เลือกแปลงที่กำลังตัด แตะเพื่อเลือก</span><span class="chev">›</span></div>`}
     <div class="money in"><div class="lb">ขายได้</div><div class="am">${money(T.sold)}</div>
-      ${T.sales.length ? `<div class="sub">${['log', 'fire'].filter((k) => tonsBy(k)).map((k) => `${KINDS[k].name} ${tons(tonsBy(k))}`).join(' · ')}</div>` : ''}</div>
+      ${T.sales.length ? `<div class="sub">${['log', 'fire'].filter((k) => tonsBy(k)).map((k) => `${KINDS[k].name} ${wt(tonsBy(k))}`).join(' · ')}</div>` : ''}</div>
     <div class="money out"><div class="lb">จ่ายไป</div><div class="am">${money(T.spent)}</div>
       ${T.spent ? `<div class="sub">${[T.wageSum ? `ค่าแรง ${fmt(T.wageSum)}` : '', T.runExp ? `อื่นๆ ${fmt(T.runExp)}` : ''].filter(Boolean).join(' · ')}</div>` : ''}</div>
     <div class="money net ${netCls}"><div class="lb">${netLabel}</div><div class="am">${netCls === 'zero' ? '0 บาท' : money(T.net)}</div></div>
@@ -54,7 +54,7 @@ function viewHome() {
 }
 function saleRow(s, showDate = false) {
   return `<div class="row" data-sale="${s.id}"><span class="ic">${KINDS[s.kind].e}</span><div class="grow">
-    <div class="t">${KINDS[s.kind].name} ${tons(s.tons)} ${s.paid ? '' : '<span class="tag owe">ยังไม่ได้เงิน</span>'}</div>
+    <div class="t">${KINDS[s.kind].name} ${wt(s.tons)} ${s.paid ? '' : '<span class="tag owe">ยังไม่ได้เงิน</span>'}</div>
     <div class="s">${showDate ? thDate(s.date) + ' · ' : ''}${esc([millName(s.millId), plotName(s.plotId)].filter(Boolean).join(' · '))}</div></div>
     <span class="am in">+${fmt(s.amount)}</span></div>`;
 }
@@ -90,7 +90,7 @@ function dateField(val) {
 // ---------- ขายไม้ ----------
 function saleSheet(rec) {
   const h = rec ? { ...rec } : {
-    kind: 'log', tons: '', price: '', plotId: curPlot()?.id || null, millId: millById(S.settings.lastMillId) ? S.settings.lastMillId : (S.mills[0]?.id || null),
+    kind: 'log', kg: '', price: '', plotId: curPlot()?.id || null, millId: millById(S.settings.lastMillId) ? S.settings.lastMillId : (S.mills[0]?.id || null),
     paid: true, date: viewDate, note: '', photo: null,
   };
   const millsHtml = () => `${S.mills.map((m) => `<button type="button" class="chip ${m.id === h.millId ? 'on' : ''}" data-mid="${m.id}">${esc(m.name)}</button>`).join('')}<button type="button" class="chip" id="addMill">＋ เพิ่มโรงงาน</button>`;
@@ -99,10 +99,10 @@ function saleSheet(rec) {
     <div class="choice-grid">
       ${Object.entries(KINDS).map(([k, v]) => `<button type="button" class="choice ${h.kind === k ? 'on' : ''}" data-kind="${k}"><span class="e">${v.e}</span>${v.name}</button>`).join('')}
     </div>
-    <div class="field"><label>น้ำหนัก (ตัน) ตามใบชั่ง</label><input class="input big" id="fTons" inputmode="decimal" placeholder="0" value="${h.tons || ''}"></div>
+    <div class="field"><label>น้ำหนัก (กิโลกรัม) ตามใบชั่ง</label><input class="input big" id="fTons" inputmode="decimal" placeholder="0" value="${h.kg || (h.tons ? kgOf(h.tons) : '')}"></div>
     <div class="field"><label>ราคาต่อตัน (บาท) ตามใบชั่งวันนี้</label><input class="input" id="fPrice" inputmode="decimal" placeholder="0" value="${h.price || ''}"></div>
     <div class="chips" id="priceHint" style="margin-top:-6px"></div>
-    <div class="result"><div class="lb">ได้เงิน</div><div class="am" id="fAmt">0 บาท</div></div>
+    <div class="result"><div class="lb">ได้เงิน (ปัดเศษสตางค์ทิ้งแบบลานไม้)</div><div class="am" id="fAmt">0 บาท</div></div>
     <div class="field"><label>ขายให้โรงงาน</label><div class="chips" id="millChips">${millsHtml()}</div></div>
     <div class="field"><label>ไม้จากแปลง</label>${plotChips(h.plotId)}</div>
     <div class="toggle" id="paidT"><button type="button" data-v="1" class="${h.paid ? 'on' : ''}">ได้เงินแล้ว</button><button type="button" data-v="0" class="${h.paid ? '' : 'on'}">ยังไม่ได้เงิน</button></div>
@@ -112,7 +112,7 @@ function saleSheet(rec) {
     <button class="btn" id="saveBtn">บันทึก</button>
     ${rec ? '<button class="btn danger" id="delBtn">ลบรายการนี้</button>' : ''}
   `, (root) => {
-    const amt = () => r2(num($('#fTons', root).value) * num($('#fPrice', root).value));
+    const amt = () => saleAmount(num($('#fTons', root).value), num($('#fPrice', root).value));
     const upd = () => { $('#fAmt', root).textContent = money(amt()); };
     // Show the last real price for this mill and wood as a hint only; prices change daily.
     const refillPrice = () => {
@@ -137,11 +137,11 @@ function saleSheet(rec) {
     bindChips(root, '#paidT button', (b) => { h.paid = b.dataset.v === '1'; });
     bindPhoto(root, h);
     $('#saveBtn', root).onclick = async () => {
-      const t = num($('#fTons', root).value), p = num($('#fPrice', root).value);
-      if (!t) { toast('กรอกน้ำหนักก่อน'); $('#fTons', root).focus(); return; }
+      const kg = num($('#fTons', root).value), t = kg / 1000, p = num($('#fPrice', root).value);
+      if (!kg) { toast('กรอกน้ำหนักก่อน'); $('#fTons', root).focus(); return; }
       if (!p) { toast('กรอกราคาต่อตันก่อน'); $('#fPrice', root).focus(); return; }
       const r = rec || { id: uid(), t: new Date().toISOString() };
-      Object.assign(r, { kind: h.kind, tons: t, price: p, amount: r2(t * p), plotId: h.plotId, millId: h.millId, paid: h.paid, note: $('#fNote', root).value.trim(), date: $('#fDate', root).value || viewDate });
+      Object.assign(r, { kind: h.kind, kg, tons: t, price: p, amount: saleAmount(kg, p), plotId: h.plotId, millId: h.millId, paid: h.paid, note: $('#fNote', root).value.trim(), date: $('#fDate', root).value || viewDate });
       await storePhoto(r, h);
       if (!rec) S.sales.push(r);
       if (millById(h.millId)) S.settings.lastMillId = h.millId;
@@ -325,7 +325,7 @@ function unpaidSheet() {
   openSheet(`
     <h2>⏳ โรงงานยังไม่จ่าย<button class="x" data-close>×</button></h2>
     <p class="hint">เมื่อได้เงินแล้ว กด "ได้เงินแล้ว" ที่รายการนั้น</p>
-    <div class="list">${list.map((s) => `<div class="row"><div class="grow"><div class="t">${KINDS[s.kind].name} ${tons(s.tons)} · ${fmt(s.amount)} บาท</div><div class="s">${thDate(s.date)} · ${esc(millName(s.millId) || 'ไม่ระบุโรงงาน')}</div></div><button class="btn small" data-paid="${s.id}">ได้เงินแล้ว</button></div>`).join('') || '<div class="empty">ไม่มีค้าง</div>'}</div>
+    <div class="list">${list.map((s) => `<div class="row"><div class="grow"><div class="t">${KINDS[s.kind].name} ${wt(s.tons)} · ${fmt(s.amount)} บาท</div><div class="s">${thDate(s.date)} · ${esc(millName(s.millId) || 'ไม่ระบุโรงงาน')}</div></div><button class="btn small" data-paid="${s.id}">ได้เงินแล้ว</button></div>`).join('') || '<div class="empty">ไม่มีค้าง</div>'}</div>
   `, (root) => {
     $$('[data-paid]', root).forEach((b) => (b.onclick = async () => {
       const s = S.sales.find((x) => x.id === b.dataset.paid); s.paid = true; s.paidDate = todayISO(); await save();

@@ -13,6 +13,12 @@ const r2 = (n) => Math.round((n || 0) * 100) / 100;
 const money = (n) => nf.format(Math.abs(r2(n))) + ' บาท';
 const fmt = (n) => nf.format(r2(n));
 const tons = (n) => nf.format(Math.round((n || 0) * 1000) / 1000) + ' ตัน';
+// Weights are kept in tons internally (t) and shown in kilograms, the unit on the weigh ticket.
+const kgOf = (t) => Math.round((t || 0) * 1000);
+const wt = (t) => new Intl.NumberFormat('th-TH').format(kgOf(t)) + ' กก.';
+const wtBig = (t) => wt(t) + (t >= 1 ? ` (${tons(t)})` : '');
+// The wood yard always rounds the money down to whole baht: 2,270 kg × 1,318 บาท/ตัน = 2,991.86 → 2,991
+const saleAmount = (kg, pricePerTon) => Math.floor(Math.round(kg * pricePerTon * 100) / 100 / 1000 + 1e-9);
 const pad = (n) => String(n).padStart(2, '0');
 const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const todayISO = () => isoOf(new Date());
@@ -73,6 +79,7 @@ async function load() {
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* ignore */ }
   const saved = await DB.get('kv', 'state');
   if (saved) { S = Object.assign(freshState(), saved); S.settings = { ...freshState().settings, ...(saved.settings || {}) }; }
+  for (const s of S.sales) if (s.kg == null) s.kg = kgOf(s.tons);
 }
 async function save() { await DB.put('kv', 'state', S); }
 
