@@ -100,7 +100,7 @@ function saleSheet(rec) {
       ${Object.entries(KINDS).map(([k, v]) => `<button type="button" class="choice ${h.kind === k ? 'on' : ''}" data-kind="${k}"><span class="e">${v.e}</span>${v.name}</button>`).join('')}
     </div>
     <div class="field"><label>น้ำหนัก (กิโลกรัม) ตามใบชั่ง</label><input class="input big" id="fTons" inputmode="decimal" placeholder="0" value="${h.kg || (h.tons ? kgOf(h.tons) : '')}"></div>
-    <div class="field"><label>ราคาต่อตัน (บาท) ตามใบชั่งวันนี้</label><input class="input" id="fPrice" inputmode="decimal" placeholder="0" value="${h.price || ''}"></div>
+    <div class="field"><label>ราคาต่อกิโลกรัม (บาท) ตามใบชั่งวันนี้</label><input class="input" id="fPrice" inputmode="decimal" placeholder="เช่น 1.318" value="${h.price || ''}"></div>
     <div class="chips" id="priceHint" style="margin-top:-6px"></div>
     <div class="result"><div class="lb">ได้เงิน (ปัดเศษสตางค์ทิ้งแบบลานไม้)</div><div class="am" id="fAmt">0 บาท</div></div>
     <div class="field"><label>ขายให้โรงงาน</label><div class="chips" id="millChips">${millsHtml()}</div></div>
@@ -117,7 +117,7 @@ function saleSheet(rec) {
     // Show the last real price for this mill and wood as a hint only; prices change daily.
     const refillPrice = () => {
       const ls = lastSale(h.millId, h.kind), el = $('#priceHint', root);
-      el.innerHTML = ls && (!rec || ls.id !== rec.id) ? `<button type="button" class="chip">ครั้งก่อน ${fmt(ls.price)} บาท/ตัน (${thDate(ls.date)}) แตะเพื่อใช้</button>` : '';
+      el.innerHTML = ls && (!rec || ls.id !== rec.id) ? `<button type="button" class="chip">ครั้งก่อน ${pf(ls.price)} บาท/กก. (${thDate(ls.date)}) แตะเพื่อใช้</button>` : '';
       const b = $('button', el); if (b) b.onclick = () => { $('#fPrice', root).value = ls.price; upd(); };
     };
     upd(); refillPrice();
@@ -139,9 +139,9 @@ function saleSheet(rec) {
     $('#saveBtn', root).onclick = async () => {
       const kg = num($('#fTons', root).value), t = kg / 1000, p = num($('#fPrice', root).value);
       if (!kg) { toast('กรอกน้ำหนักก่อน'); $('#fTons', root).focus(); return; }
-      if (!p) { toast('กรอกราคาต่อตันก่อน'); $('#fPrice', root).focus(); return; }
+      if (!p) { toast('กรอกราคาต่อกิโลกรัมก่อน'); $('#fPrice', root).focus(); return; }
       const r = rec || { id: uid(), t: new Date().toISOString() };
-      Object.assign(r, { kind: h.kind, kg, tons: t, price: p, amount: saleAmount(kg, p), plotId: h.plotId, millId: h.millId, paid: h.paid, note: $('#fNote', root).value.trim(), date: $('#fDate', root).value || viewDate });
+      Object.assign(r, { kind: h.kind, kg, tons: t, price: p, unit: 'kg', amount: saleAmount(kg, p), plotId: h.plotId, millId: h.millId, paid: h.paid, note: $('#fNote', root).value.trim(), date: $('#fDate', root).value || viewDate });
       await storePhoto(r, h);
       if (!rec) S.sales.push(r);
       if (millById(h.millId)) S.settings.lastMillId = h.millId;

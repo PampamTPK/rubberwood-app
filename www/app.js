@@ -17,8 +17,9 @@ const tons = (n) => nf.format(Math.round((n || 0) * 1000) / 1000) + ' ตัน'
 const kgOf = (t) => Math.round((t || 0) * 1000);
 const wt = (t) => new Intl.NumberFormat('th-TH').format(kgOf(t)) + ' กก.';
 const wtBig = (t) => wt(t) + (t >= 1 ? ` (${tons(t)})` : '');
-// The wood yard always rounds the money down to whole baht: 2,270 kg × 1,318 บาท/ตัน = 2,991.86 → 2,991
-const saleAmount = (kg, pricePerTon) => Math.floor(Math.round(kg * pricePerTon * 100) / 100 / 1000 + 1e-9);
+// The wood yard prices per kilogram and always rounds the money down to whole baht: 2,270 กก. × 1.318 = 2,991.86 → 2,991
+const saleAmount = (kg, pricePerKg) => Math.floor(Math.round(kg * pricePerKg * 100) / 100 + 1e-9);
+const pf = (n) => new Intl.NumberFormat('th-TH', { maximumFractionDigits: 4 }).format(n || 0);
 const pad = (n) => String(n).padStart(2, '0');
 const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const todayISO = () => isoOf(new Date());
@@ -79,9 +80,49 @@ async function load() {
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* ignore */ }
   const saved = await DB.get('kv', 'state');
   if (saved) { S = Object.assign(freshState(), saved); S.settings = { ...freshState().settings, ...(saved.settings || {}) }; }
-  for (const s of S.sales) if (s.kg == null) s.kg = kgOf(s.tons);
+  for (const s of S.sales) {
+    if (s.kg == null) s.kg = kgOf(s.tons);
+    if (s.unit !== 'kg') { s.price = Math.round((s.price / 1000) * 1e4) / 1e4; s.unit = 'kg'; } // older versions stored บาท/ตัน
+  }
 }
-async function save() { await DB.put('kv', 'state', S); }
+async function save() { await DB.put('kv', 'state', S); scheduleAutoBackup(); }
+
+// ---------- automatic backup to the phone's Documents folder ----------
+// IndexedDB lives inside the app and is wiped if the app is uninstalled. A copy in Documents/BuncheeMaiyang survives that,
+// and can be brought back with "นำเข้าไฟล์สำรอง".
+const AB_DIR = 'BuncheeMaiyang';
+async function backupJSON() {
+  const files = {};
+  for (const k of await DB.keys('files')) files[k] = await DB.get('files', k);
+  return JSON.stringify({ app: 'rubberwood', exported: new Date().toISOString(), state: S, files });
+}
+let abTimer = null;
+function scheduleAutoBackup() { if (!isNative) return; clearTimeout(abTimer); abTimer = setTimeout(autoBackup, 6000); }
+async function autoBackup() {
+  const FS = plugin('Filesystem'); if (!FS) return;
+  const day = todayISO();
+  try {
+    try { const p = await FS.checkPermissions(); if (p.publicStorage !== 'granted') await FS.requestPermissions(); } catch { /* not needed on newer Android */ }
+    const data = await backupJSON();
+    const name = `backup-${day}.json`;
+    try {
+      await FS.writeFile({ path: `${AB_DIR}/${name}`, data, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+    } catch (e) {
+      // A file left by an earlier install of the app may not be writable; use a fresh name.
+      await FS.writeFile({ path: `${AB_DIR}/backup-${day}-${uid()}.json`, data, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+    }
+    S.autoBackup = { at: new Date().toISOString(), ok: true };
+    // keep two weeks of daily copies
+    try {
+      const r = await FS.readdir({ path: AB_DIR, directory: 'DOCUMENTS' });
+      const cut = addDays(day, -14);
+      for (const f of r.files || []) { const n = f.name || f; const m = /^backup-(\d{4}-\d{2}-\d{2})/.exec(n); if (m && m[1] < cut) { try { await FS.deleteFile({ path: `${AB_DIR}/${n}`, directory: 'DOCUMENTS' }); } catch { /* ignore */ } } }
+    } catch { /* ignore */ }
+  } catch (e) {
+    console.error(e); S.autoBackup = { at: new Date().toISOString(), ok: false, err: String(e && e.message || e) };
+  }
+  await DB.put('kv', 'state', S);
+}
 
 // ---------- domain ----------
 const KINDS = { log: { name: 'ไม้ท่อน', e: '🪵' }, fire: { name: 'ไม้ฟืน', e: '🔥' } };
@@ -369,7 +410,7 @@ function saleSheet(rec) {
       ${Object.entries(KINDS).map(([k, v]) => `<button type="button" class="choice ${h.kind === k ? 'on' : ''}" data-kind="${k}"><span class="e">${v.e}</span>${v.name}</button>`).join('')}
     </div>
     <div class="field"><label>น้ำหนัก (กิโลกรัม) ตามใบชั่ง</label><input class="input big" id="fTons" inputmode="decimal" placeholder="0" value="${h.kg || (h.tons ? kgOf(h.tons) : '')}"></div>
-    <div class="field"><label>ราคาต่อตัน (บาท) ตามใบชั่งวันนี้</label><input class="input" id="fPrice" inputmode="decimal" placeholder="0" value="${h.price || ''}"></div>
+    <div class="field"><label>ราคาต่อกิโลกรัม (บาท) ตามใบชั่งวันนี้</label><input class="input" id="fPrice" inputmode="decimal" placeholder="เช่น 1.318" value="${h.price || ''}"></div>
     <div class="chips" id="priceHint" style="margin-top:-6px"></div>
     <div class="result"><div class="lb">ได้เงิน (ปัดเศษสตางค์ทิ้งแบบลานไม้)</div><div class="am" id="fAmt">0 บาท</div></div>
     <div class="field"><label>ขายให้โรงงาน</label><div class="chips" id="millChips">${millsHtml()}</div></div>
@@ -386,7 +427,7 @@ function saleSheet(rec) {
     // Show the last real price for this mill and wood as a hint only; prices change daily.
     const refillPrice = () => {
       const ls = lastSale(h.millId, h.kind), el = $('#priceHint', root);
-      el.innerHTML = ls && (!rec || ls.id !== rec.id) ? `<button type="button" class="chip">ครั้งก่อน ${fmt(ls.price)} บาท/ตัน (${thDate(ls.date)}) แตะเพื่อใช้</button>` : '';
+      el.innerHTML = ls && (!rec || ls.id !== rec.id) ? `<button type="button" class="chip">ครั้งก่อน ${pf(ls.price)} บาท/กก. (${thDate(ls.date)}) แตะเพื่อใช้</button>` : '';
       const b = $('button', el); if (b) b.onclick = () => { $('#fPrice', root).value = ls.price; upd(); };
     };
     upd(); refillPrice();
@@ -408,9 +449,9 @@ function saleSheet(rec) {
     $('#saveBtn', root).onclick = async () => {
       const kg = num($('#fTons', root).value), t = kg / 1000, p = num($('#fPrice', root).value);
       if (!kg) { toast('กรอกน้ำหนักก่อน'); $('#fTons', root).focus(); return; }
-      if (!p) { toast('กรอกราคาต่อตันก่อน'); $('#fPrice', root).focus(); return; }
+      if (!p) { toast('กรอกราคาต่อกิโลกรัมก่อน'); $('#fPrice', root).focus(); return; }
       const r = rec || { id: uid(), t: new Date().toISOString() };
-      Object.assign(r, { kind: h.kind, kg, tons: t, price: p, amount: saleAmount(kg, p), plotId: h.plotId, millId: h.millId, paid: h.paid, note: $('#fNote', root).value.trim(), date: $('#fDate', root).value || viewDate });
+      Object.assign(r, { kind: h.kind, kg, tons: t, price: p, unit: 'kg', amount: saleAmount(kg, p), plotId: h.plotId, millId: h.millId, paid: h.paid, note: $('#fNote', root).value.trim(), date: $('#fDate', root).value || viewDate });
       await storePhoto(r, h);
       if (!rec) S.sales.push(r);
       if (millById(h.millId)) S.settings.lastMillId = h.millId;
@@ -912,7 +953,7 @@ function plotSheet(rec, { makeCurrent = false } = {}) {
 // ---------- โรงงาน ----------
 function viewMills() {
   setTitle('โรงงาน');
-  const lastTxt = (m, k) => { const ls = lastSale(m.id, k); return ls ? `${KINDS[k].name} ${fmt(ls.price)} (${thDate(ls.date)})` : ''; };
+  const lastTxt = (m, k) => { const ls = lastSale(m.id, k); return ls ? `${KINDS[k].name} ${pf(ls.price)} บาท/กก. (${thDate(ls.date)})` : ''; };
   view(`
     <p class="hint" style="margin-top:4px">ราคาไม้เปลี่ยนทุกวัน แอพจึงแสดงแค่ราคาครั้งล่าสุดที่ขายจริง ไว้ดูเทียบ</p>
     <div class="list">${S.mills.map((m) => { const s = [lastTxt(m, 'log'), lastTxt(m, 'fire')].filter(Boolean).join(' · '); return `<div class="row" data-mill="${m.id}"><span class="ic">🏭</span><div class="grow"><div class="t">${esc(m.name)}</div><div class="s">${s ? 'ขายล่าสุด ' + esc(s) : 'ยังไม่เคยขาย'}</div></div><span class="chev">›</span></div>`; }).join('') || '<div class="empty">ยังไม่มีโรงงาน</div>'}</div>
@@ -943,10 +984,11 @@ function viewSettings() {
   setTitle('ตั้งค่า');
   view(`
     <div class="card"><h3>💾 สำรองข้อมูล</h3>
-      <p class="hint" style="margin:0 0 10px">ข้อมูลทั้งหมดอยู่ในมือถือเครื่องนี้เท่านั้น ถ้าเครื่องหายหรือลบแอพ ข้อมูลจะหาย ควรสำรองทุกสัปดาห์ แล้วส่งไฟล์เข้า LINE หรือ Google Drive</p>
-      <p class="hint" style="margin:0 0 10px">สำรองล่าสุด: <b>${S.lastBackup ? thDate(S.lastBackup) : 'ยังไม่เคย'}</b></p>
+      <p class="hint" style="margin:0 0 6px"><b>สำรองอัตโนมัติในเครื่อง:</b> ${!isNative ? 'ใช้ได้เฉพาะในแอพ Android' : !S.autoBackup ? 'จะเริ่มหลังบันทึกรายการแรก' : S.autoBackup.ok ? (() => { const d = new Date(S.autoBackup.at); return `ล่าสุด ${thDate(isoOf(d))} ${pad(d.getHours())}:${pad(d.getMinutes())} น.`; })() : 'บันทึกไม่สำเร็จ ลองอนุญาตให้แอพเข้าถึงไฟล์'}</p>
+      <p class="hint" style="margin:0 0 10px">ไฟล์อยู่ในโฟลเดอร์ <b>Documents › BuncheeMaiyang</b> ของมือถือ อยู่รอดแม้ลบแอพ แต่ถ้ามือถือหายหรือเสีย ไฟล์ก็หายด้วย จึงควรกด "ส่งออกไฟล์สำรอง" ส่งเข้า LINE หรือ Google Drive ทุกสัปดาห์ด้วย</p>
+      <p class="hint" style="margin:0 0 10px">ส่งออกเข้า LINE/Drive ล่าสุด: <b>${S.lastBackup ? thDate(S.lastBackup) : 'ยังไม่เคย'}</b></p>
       <button class="btn" id="bk">ส่งออกไฟล์สำรอง</button>
-      <label class="btn secondary mt" style="display:flex;align-items:center;justify-content:center">นำเข้าไฟล์สำรอง<input type="file" accept=".json,application/json" id="imp" hidden></label>
+      <label class="btn secondary mt" style="display:flex;align-items:center;justify-content:center">นำเข้าไฟล์สำรอง<input type="file" id="imp" hidden></label>
     </div>
     <div class="list">
       <a class="row" href="#/workers"><span class="ic">👷</span><div class="grow"><div class="t">ลูกน้อง</div></div><span class="chev">›</span></a>
@@ -961,7 +1003,7 @@ function viewSettings() {
 }
 function exportCSV() {
   const q = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const rows = [['วันที่', 'ประเภท', 'รายละเอียด', 'แปลง', 'กก.', 'ราคา/ตัน', 'เงินเข้า', 'เงินออก', 'หมายเหตุ']];
+  const rows = [['วันที่', 'ประเภท', 'รายละเอียด', 'แปลง', 'กก.', 'ราคา/กก.', 'เงินเข้า', 'เงินออก', 'หมายเหตุ']];
   const all = [
     ...S.sales.map((s) => [s.date, 'ขายไม้', `${KINDS[s.kind].name} · ${millName(s.millId)}${s.paid ? '' : ' (ยังไม่ได้เงิน)'}`, plotName(s.plotId), s.kg ?? kgOf(s.tons), s.price, s.amount, '', s.note]),
     ...S.expenses.map((e) => [e.date, CATS[e.cat].name, '', plotName(e.plotId), '', '', '', e.amount, e.note]),
@@ -973,9 +1015,7 @@ function exportCSV() {
 }
 async function exportBackup() {
   try {
-    const files = {};
-    for (const k of await DB.keys('files')) files[k] = await DB.get('files', k);
-    const data = JSON.stringify({ app: 'rubberwood', exported: new Date().toISOString(), state: S, files });
+    const data = await backupJSON();
     const ok = await shareFile(`bunchee-maiyang-backup-${todayISO()}.json`, data, 'application/json');
     if (ok) { S.lastBackup = todayISO(); await save(); refresh(); }
   } catch (e) { console.error(e); toast('ส่งออกไม่สำเร็จ'); }
@@ -996,6 +1036,7 @@ async function importBackup(file) {
 (async function boot() {
   try { await load(); } catch (e) { console.error(e); toast('เปิดฐานข้อมูลไม่ได้'); }
   render();
+  if (isNative && S.sales.length + S.expenses.length + S.wages.length) scheduleAutoBackup();
   // New day while the app stays open: jump to today when it comes back to the front.
   let lastDay = todayISO();
   document.addEventListener('visibilitychange', () => {

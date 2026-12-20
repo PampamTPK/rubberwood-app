@@ -290,7 +290,7 @@ function plotSheet(rec, { makeCurrent = false } = {}) {
 // ---------- โรงงาน ----------
 function viewMills() {
   setTitle('โรงงาน');
-  const lastTxt = (m, k) => { const ls = lastSale(m.id, k); return ls ? `${KINDS[k].name} ${fmt(ls.price)} (${thDate(ls.date)})` : ''; };
+  const lastTxt = (m, k) => { const ls = lastSale(m.id, k); return ls ? `${KINDS[k].name} ${pf(ls.price)} บาท/กก. (${thDate(ls.date)})` : ''; };
   view(`
     <p class="hint" style="margin-top:4px">ราคาไม้เปลี่ยนทุกวัน แอพจึงแสดงแค่ราคาครั้งล่าสุดที่ขายจริง ไว้ดูเทียบ</p>
     <div class="list">${S.mills.map((m) => { const s = [lastTxt(m, 'log'), lastTxt(m, 'fire')].filter(Boolean).join(' · '); return `<div class="row" data-mill="${m.id}"><span class="ic">🏭</span><div class="grow"><div class="t">${esc(m.name)}</div><div class="s">${s ? 'ขายล่าสุด ' + esc(s) : 'ยังไม่เคยขาย'}</div></div><span class="chev">›</span></div>`; }).join('') || '<div class="empty">ยังไม่มีโรงงาน</div>'}</div>
@@ -321,10 +321,11 @@ function viewSettings() {
   setTitle('ตั้งค่า');
   view(`
     <div class="card"><h3>💾 สำรองข้อมูล</h3>
-      <p class="hint" style="margin:0 0 10px">ข้อมูลทั้งหมดอยู่ในมือถือเครื่องนี้เท่านั้น ถ้าเครื่องหายหรือลบแอพ ข้อมูลจะหาย ควรสำรองทุกสัปดาห์ แล้วส่งไฟล์เข้า LINE หรือ Google Drive</p>
-      <p class="hint" style="margin:0 0 10px">สำรองล่าสุด: <b>${S.lastBackup ? thDate(S.lastBackup) : 'ยังไม่เคย'}</b></p>
+      <p class="hint" style="margin:0 0 6px"><b>สำรองอัตโนมัติในเครื่อง:</b> ${!isNative ? 'ใช้ได้เฉพาะในแอพ Android' : !S.autoBackup ? 'จะเริ่มหลังบันทึกรายการแรก' : S.autoBackup.ok ? (() => { const d = new Date(S.autoBackup.at); return `ล่าสุด ${thDate(isoOf(d))} ${pad(d.getHours())}:${pad(d.getMinutes())} น.`; })() : 'บันทึกไม่สำเร็จ ลองอนุญาตให้แอพเข้าถึงไฟล์'}</p>
+      <p class="hint" style="margin:0 0 10px">ไฟล์อยู่ในโฟลเดอร์ <b>Documents › BuncheeMaiyang</b> ของมือถือ อยู่รอดแม้ลบแอพ แต่ถ้ามือถือหายหรือเสีย ไฟล์ก็หายด้วย จึงควรกด "ส่งออกไฟล์สำรอง" ส่งเข้า LINE หรือ Google Drive ทุกสัปดาห์ด้วย</p>
+      <p class="hint" style="margin:0 0 10px">ส่งออกเข้า LINE/Drive ล่าสุด: <b>${S.lastBackup ? thDate(S.lastBackup) : 'ยังไม่เคย'}</b></p>
       <button class="btn" id="bk">ส่งออกไฟล์สำรอง</button>
-      <label class="btn secondary mt" style="display:flex;align-items:center;justify-content:center">นำเข้าไฟล์สำรอง<input type="file" accept=".json,application/json" id="imp" hidden></label>
+      <label class="btn secondary mt" style="display:flex;align-items:center;justify-content:center">นำเข้าไฟล์สำรอง<input type="file" id="imp" hidden></label>
     </div>
     <div class="list">
       <a class="row" href="#/workers"><span class="ic">👷</span><div class="grow"><div class="t">ลูกน้อง</div></div><span class="chev">›</span></a>
@@ -339,7 +340,7 @@ function viewSettings() {
 }
 function exportCSV() {
   const q = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const rows = [['วันที่', 'ประเภท', 'รายละเอียด', 'แปลง', 'กก.', 'ราคา/ตัน', 'เงินเข้า', 'เงินออก', 'หมายเหตุ']];
+  const rows = [['วันที่', 'ประเภท', 'รายละเอียด', 'แปลง', 'กก.', 'ราคา/กก.', 'เงินเข้า', 'เงินออก', 'หมายเหตุ']];
   const all = [
     ...S.sales.map((s) => [s.date, 'ขายไม้', `${KINDS[s.kind].name} · ${millName(s.millId)}${s.paid ? '' : ' (ยังไม่ได้เงิน)'}`, plotName(s.plotId), s.kg ?? kgOf(s.tons), s.price, s.amount, '', s.note]),
     ...S.expenses.map((e) => [e.date, CATS[e.cat].name, '', plotName(e.plotId), '', '', '', e.amount, e.note]),
@@ -351,9 +352,7 @@ function exportCSV() {
 }
 async function exportBackup() {
   try {
-    const files = {};
-    for (const k of await DB.keys('files')) files[k] = await DB.get('files', k);
-    const data = JSON.stringify({ app: 'rubberwood', exported: new Date().toISOString(), state: S, files });
+    const data = await backupJSON();
     const ok = await shareFile(`bunchee-maiyang-backup-${todayISO()}.json`, data, 'application/json');
     if (ok) { S.lastBackup = todayISO(); await save(); refresh(); }
   } catch (e) { console.error(e); toast('ส่งออกไม่สำเร็จ'); }
@@ -374,6 +373,7 @@ async function importBackup(file) {
 (async function boot() {
   try { await load(); } catch (e) { console.error(e); toast('เปิดฐานข้อมูลไม่ได้'); }
   render();
+  if (isNative && S.sales.length + S.expenses.length + S.wages.length) scheduleAutoBackup();
   // New day while the app stays open: jump to today when it comes back to the front.
   let lastDay = todayISO();
   document.addEventListener('visibilitychange', () => {

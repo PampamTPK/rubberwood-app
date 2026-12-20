@@ -17,8 +17,9 @@ const tons = (n) => nf.format(Math.round((n || 0) * 1000) / 1000) + ' ตัน'
 const kgOf = (t) => Math.round((t || 0) * 1000);
 const wt = (t) => new Intl.NumberFormat('th-TH').format(kgOf(t)) + ' กก.';
 const wtBig = (t) => wt(t) + (t >= 1 ? ` (${tons(t)})` : '');
-// The wood yard always rounds the money down to whole baht: 2,270 kg × 1,318 บาท/ตัน = 2,991.86 → 2,991
-const saleAmount = (kg, pricePerTon) => Math.floor(Math.round(kg * pricePerTon * 100) / 100 / 1000 + 1e-9);
+// The wood yard prices per kilogram and always rounds the money down to whole baht: 2,270 กก. × 1.318 = 2,991.86 → 2,991
+const saleAmount = (kg, pricePerKg) => Math.floor(Math.round(kg * pricePerKg * 100) / 100 + 1e-9);
+const pf = (n) => new Intl.NumberFormat('th-TH', { maximumFractionDigits: 4 }).format(n || 0);
 const pad = (n) => String(n).padStart(2, '0');
 const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const todayISO = () => isoOf(new Date());
@@ -79,9 +80,49 @@ async function load() {
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* ignore */ }
   const saved = await DB.get('kv', 'state');
   if (saved) { S = Object.assign(freshState(), saved); S.settings = { ...freshState().settings, ...(saved.settings || {}) }; }
-  for (const s of S.sales) if (s.kg == null) s.kg = kgOf(s.tons);
+  for (const s of S.sales) {
+    if (s.kg == null) s.kg = kgOf(s.tons);
+    if (s.unit !== 'kg') { s.price = Math.round((s.price / 1000) * 1e4) / 1e4; s.unit = 'kg'; } // older versions stored บาท/ตัน
+  }
 }
-async function save() { await DB.put('kv', 'state', S); }
+async function save() { await DB.put('kv', 'state', S); scheduleAutoBackup(); }
+
+// ---------- automatic backup to the phone's Documents folder ----------
+// IndexedDB lives inside the app and is wiped if the app is uninstalled. A copy in Documents/BuncheeMaiyang survives that,
+// and can be brought back with "นำเข้าไฟล์สำรอง".
+const AB_DIR = 'BuncheeMaiyang';
+async function backupJSON() {
+  const files = {};
+  for (const k of await DB.keys('files')) files[k] = await DB.get('files', k);
+  return JSON.stringify({ app: 'rubberwood', exported: new Date().toISOString(), state: S, files });
+}
+let abTimer = null;
+function scheduleAutoBackup() { if (!isNative) return; clearTimeout(abTimer); abTimer = setTimeout(autoBackup, 6000); }
+async function autoBackup() {
+  const FS = plugin('Filesystem'); if (!FS) return;
+  const day = todayISO();
+  try {
+    try { const p = await FS.checkPermissions(); if (p.publicStorage !== 'granted') await FS.requestPermissions(); } catch { /* not needed on newer Android */ }
+    const data = await backupJSON();
+    const name = `backup-${day}.json`;
+    try {
+      await FS.writeFile({ path: `${AB_DIR}/${name}`, data, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+    } catch (e) {
+      // A file left by an earlier install of the app may not be writable; use a fresh name.
+      await FS.writeFile({ path: `${AB_DIR}/backup-${day}-${uid()}.json`, data, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+    }
+    S.autoBackup = { at: new Date().toISOString(), ok: true };
+    // keep two weeks of daily copies
+    try {
+      const r = await FS.readdir({ path: AB_DIR, directory: 'DOCUMENTS' });
+      const cut = addDays(day, -14);
+      for (const f of r.files || []) { const n = f.name || f; const m = /^backup-(\d{4}-\d{2}-\d{2})/.exec(n); if (m && m[1] < cut) { try { await FS.deleteFile({ path: `${AB_DIR}/${n}`, directory: 'DOCUMENTS' }); } catch { /* ignore */ } } }
+    } catch { /* ignore */ }
+  } catch (e) {
+    console.error(e); S.autoBackup = { at: new Date().toISOString(), ok: false, err: String(e && e.message || e) };
+  }
+  await DB.put('kv', 'state', S);
+}
 
 // ---------- domain ----------
 const KINDS = { log: { name: 'ไม้ท่อน', e: '🪵' }, fire: { name: 'ไม้ฟืน', e: '🔥' } };
