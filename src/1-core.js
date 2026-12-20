@@ -122,11 +122,9 @@ function balanceText(w, b = workerBalance(w.id)) {
   return { cls: 'adv', text: `เบิกไปก่อน ${money(-b)}` };
 }
 const unpaidSales = () => S.sales.filter((x) => !x.paid).sort((a, b) => a.date.localeCompare(b.date));
-function lastPrice(millId, kind) {
-  const m = millById(millId);
-  if (m && num(m.price && m.price[kind])) return num(m.price[kind]);
-  const last = [...S.sales].filter((x) => x.kind === kind && (!millId || x.millId === millId)).sort((a, b) => (b.date + b.t).localeCompare(a.date + a.t))[0];
-  return last ? last.price : 0;
+// Prices change every day, so the app never fills one in: it only shows the last real sale as a hint.
+function lastSale(millId, kind) {
+  return [...S.sales].filter((x) => x.kind === kind && (!millId || x.millId === millId)).sort((a, b) => (b.date + (b.t || '')).localeCompare(a.date + (a.t || '')))[0] || null;
 }
 function plotStats(p) {
   const sales = S.sales.filter((x) => x.plotId === p.id);
@@ -144,17 +142,7 @@ function plotStats(p) {
   const days = new Set(wages.map((x) => x.date)).size;
   return { t, amt, sold, ownerPaid, byCat, wageSum, price, buyCost, runCost, profit: sold - buyCost - runCost, owed: Math.max(0, price - ownerPaid), days };
 }
-const estTons = (e) => {
-  if (!e) return { log: 0, fire: 0 };
-  const n = num(e.count);
-  return { log: n * num(e.perLog), fire: n * num(e.perFire) };
-};
-function estimateCalc(e) {
-  const t = estTons(e);
-  const revenue = t.log * num(e.priceLog) + t.fire * num(e.priceFire);
-  const cost = num(e.days) * num(e.wage) + num(e.fuel);
-  return { t, revenue, cost, maxOffer: revenue - cost - num(e.target) };
-}
+const SIZES = { s: 'ต้นเล็ก', m: 'ต้นกลาง', l: 'ต้นใหญ่' };
 
 // ---------- photos ----------
 function compressImage(file, maxSide = 1400, q = 0.72) {
@@ -237,6 +225,12 @@ window.addEventListener('popstate', () => {
   }
 });
 $('#sheetWrap').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(); });
+// A quick double tap on "บันทึก" must not save the same entry twice.
+$('#sheetBody').addEventListener('click', (e) => {
+  const b = e.target.closest('#saveBtn'); if (!b) return;
+  if (b.dataset.busy) { e.stopPropagation(); e.preventDefault(); return; }
+  b.dataset.busy = '1'; setTimeout(() => { delete b.dataset.busy; }, 1500);
+}, true);
 async function done(msg) { await save(); closeSheet(); setTimeout(refresh, 90); if (msg) toast(msg); }
 const ask = (msg) => window.confirm(msg);
 

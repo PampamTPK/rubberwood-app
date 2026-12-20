@@ -122,11 +122,9 @@ function balanceText(w, b = workerBalance(w.id)) {
   return { cls: 'adv', text: `เบิกไปก่อน ${money(-b)}` };
 }
 const unpaidSales = () => S.sales.filter((x) => !x.paid).sort((a, b) => a.date.localeCompare(b.date));
-function lastPrice(millId, kind) {
-  const m = millById(millId);
-  if (m && num(m.price && m.price[kind])) return num(m.price[kind]);
-  const last = [...S.sales].filter((x) => x.kind === kind && (!millId || x.millId === millId)).sort((a, b) => (b.date + b.t).localeCompare(a.date + a.t))[0];
-  return last ? last.price : 0;
+// Prices change every day, so the app never fills one in: it only shows the last real sale as a hint.
+function lastSale(millId, kind) {
+  return [...S.sales].filter((x) => x.kind === kind && (!millId || x.millId === millId)).sort((a, b) => (b.date + (b.t || '')).localeCompare(a.date + (a.t || '')))[0] || null;
 }
 function plotStats(p) {
   const sales = S.sales.filter((x) => x.plotId === p.id);
@@ -144,17 +142,7 @@ function plotStats(p) {
   const days = new Set(wages.map((x) => x.date)).size;
   return { t, amt, sold, ownerPaid, byCat, wageSum, price, buyCost, runCost, profit: sold - buyCost - runCost, owed: Math.max(0, price - ownerPaid), days };
 }
-const estTons = (e) => {
-  if (!e) return { log: 0, fire: 0 };
-  const n = num(e.count);
-  return { log: n * num(e.perLog), fire: n * num(e.perFire) };
-};
-function estimateCalc(e) {
-  const t = estTons(e);
-  const revenue = t.log * num(e.priceLog) + t.fire * num(e.priceFire);
-  const cost = num(e.days) * num(e.wage) + num(e.fuel);
-  return { t, revenue, cost, maxOffer: revenue - cost - num(e.target) };
-}
+const SIZES = { s: 'ต้นเล็ก', m: 'ต้นกลาง', l: 'ต้นใหญ่' };
 
 // ---------- photos ----------
 function compressImage(file, maxSide = 1400, q = 0.72) {
@@ -237,6 +225,12 @@ window.addEventListener('popstate', () => {
   }
 });
 $('#sheetWrap').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(); });
+// A quick double tap on "บันทึก" must not save the same entry twice.
+$('#sheetBody').addEventListener('click', (e) => {
+  const b = e.target.closest('#saveBtn'); if (!b) return;
+  if (b.dataset.busy) { e.stopPropagation(); e.preventDefault(); return; }
+  b.dataset.busy = '1'; setTimeout(() => { delete b.dataset.busy; }, 1500);
+}, true);
 async function done(msg) { await save(); closeSheet(); setTimeout(refresh, 90); if (msg) toast(msg); }
 const ask = (msg) => window.confirm(msg);
 
@@ -279,7 +273,7 @@ function viewHome() {
   const netCls = !T.sales.length && !T.spent ? 'zero' : T.net >= 0 ? 'pos' : 'neg';
   const netLabel = netCls === 'zero' ? `${isToday ? 'วันนี้' : 'วันนั้น'}ยังไม่มีรายการ` : T.net >= 0 ? `${isToday ? 'วันนี้' : 'วันนั้น'}เหลือ: กำไร` : `${isToday ? 'วันนี้' : 'วันนั้น'}: ขาดทุน`;
   const wagesToday = T.wages.length;
-  const owe = sum(activeWorkers().map((w) => workerBalance(w.id)).filter((b) => b > 0));
+  const owe = sum(S.workers.map((w) => workerBalance(w.id)).filter((b) => b > 0));
   const adv = -sum(S.workers.map((w) => workerBalance(w.id)).filter((b) => b < 0));
   const unpaid = unpaidSales();
 
@@ -361,8 +355,6 @@ function saleSheet(rec) {
     kind: 'log', tons: '', price: '', plotId: curPlot()?.id || null, millId: millById(S.settings.lastMillId) ? S.settings.lastMillId : (S.mills[0]?.id || null),
     paid: true, date: viewDate, note: '', photo: null,
   };
-  let priceTouched = !!rec;
-  if (!rec) h.price = lastPrice(h.millId, h.kind) || '';
   const millsHtml = () => `${S.mills.map((m) => `<button type="button" class="chip ${m.id === h.millId ? 'on' : ''}" data-mid="${m.id}">${esc(m.name)}</button>`).join('')}<button type="button" class="chip" id="addMill">＋ เพิ่มโรงงาน</button>`;
   openSheet(`
     <h2>${rec ? 'แก้ไขรายการขาย' : '🪵 ขายไม้'}<button class="x" data-close>×</button></h2>
@@ -370,7 +362,8 @@ function saleSheet(rec) {
       ${Object.entries(KINDS).map(([k, v]) => `<button type="button" class="choice ${h.kind === k ? 'on' : ''}" data-kind="${k}"><span class="e">${v.e}</span>${v.name}</button>`).join('')}
     </div>
     <div class="field"><label>น้ำหนัก (ตัน) ตามใบชั่ง</label><input class="input big" id="fTons" inputmode="decimal" placeholder="0" value="${h.tons || ''}"></div>
-    <div class="field"><label>ราคาต่อตัน (บาท)</label><input class="input" id="fPrice" inputmode="decimal" placeholder="0" value="${h.price || ''}"></div>
+    <div class="field"><label>ราคาต่อตัน (บาท) ตามใบชั่งวันนี้</label><input class="input" id="fPrice" inputmode="decimal" placeholder="0" value="${h.price || ''}"></div>
+    <div class="chips" id="priceHint" style="margin-top:-6px"></div>
     <div class="result"><div class="lb">ได้เงิน</div><div class="am" id="fAmt">0 บาท</div></div>
     <div class="field"><label>ขายให้โรงงาน</label><div class="chips" id="millChips">${millsHtml()}</div></div>
     <div class="field"><label>ไม้จากแปลง</label>${plotChips(h.plotId)}</div>
@@ -383,16 +376,21 @@ function saleSheet(rec) {
   `, (root) => {
     const amt = () => r2(num($('#fTons', root).value) * num($('#fPrice', root).value));
     const upd = () => { $('#fAmt', root).textContent = money(amt()); };
-    const refillPrice = () => { if (!priceTouched) { const p = lastPrice(h.millId, h.kind); $('#fPrice', root).value = p || ''; upd(); } };
-    upd();
+    // Show the last real price for this mill and wood as a hint only; prices change daily.
+    const refillPrice = () => {
+      const ls = lastSale(h.millId, h.kind), el = $('#priceHint', root);
+      el.innerHTML = ls && (!rec || ls.id !== rec.id) ? `<button type="button" class="chip">ครั้งก่อน ${fmt(ls.price)} บาท/ตัน (${thDate(ls.date)}) แตะเพื่อใช้</button>` : '';
+      const b = $('button', el); if (b) b.onclick = () => { $('#fPrice', root).value = ls.price; upd(); };
+    };
+    upd(); refillPrice();
     $('#fTons', root).oninput = upd;
-    $('#fPrice', root).oninput = () => { priceTouched = true; upd(); };
+    $('#fPrice', root).oninput = upd;
     bindChips(root, '[data-kind]', (b) => { h.kind = b.dataset.kind; refillPrice(); });
     const bindMills = () => {
       bindChips(root, '[data-mid]', (b) => { h.millId = b.dataset.mid; refillPrice(); });
       $('#addMill', root).onclick = () => {
         const name = (prompt('ชื่อโรงงาน') || '').trim(); if (!name) return;
-        const m = { id: uid(), name, phone: '', price: {} }; S.mills.push(m); h.millId = m.id;
+        const m = { id: uid(), name, phone: '' }; S.mills.push(m); h.millId = m.id;
         $('#millChips', root).innerHTML = millsHtml(); bindMills(); refillPrice();
       };
     };
@@ -408,7 +406,7 @@ function saleSheet(rec) {
       Object.assign(r, { kind: h.kind, tons: t, price: p, amount: r2(t * p), plotId: h.plotId, millId: h.millId, paid: h.paid, note: $('#fNote', root).value.trim(), date: $('#fDate', root).value || viewDate });
       await storePhoto(r, h);
       if (!rec) S.sales.push(r);
-      const m = millById(h.millId); if (m) { m.price = m.price || {}; m.price[h.kind] = p; S.settings.lastMillId = m.id; }
+      if (millById(h.millId)) S.settings.lastMillId = h.millId;
       await done(rec ? 'แก้ไขแล้ว' : `บันทึกแล้ว +${fmt(r.amount)} บาท`);
     };
     const del = $('#delBtn', root);
@@ -431,10 +429,10 @@ function payMenu() {
     }));
   });
 }
-function expenseSheet(cat, rec) {
+function expenseSheet(cat, rec, presetPlotId) {
   const c = CATS[cat];
   const owner = cat === 'owner';
-  const defPlot = owner ? (curPlot()?.id || openPlots().find((p) => ['deposit', 'nego'].includes(p.status))?.id || null) : (curPlot()?.id || null);
+  const defPlot = presetPlotId || (owner ? (curPlot()?.id || openPlots().find((p) => ['deposit', 'nego'].includes(p.status))?.id || null) : (curPlot()?.id || null));
   const h = rec ? { ...rec } : { amount: '', plotId: defPlot, note: '', date: viewDate, photo: null };
   const ownerInfo = () => {
     const p = plotById(h.plotId); if (!p) return 'เลือกแปลงที่จ่ายค่าซื้อ';
@@ -445,14 +443,15 @@ function expenseSheet(cat, rec) {
     <h2>${c.e} ${rec ? 'แก้ไข' : ''}${c.name}<button class="x" data-close>×</button></h2>
     <div class="field"><label>จำนวนเงิน (บาท)</label><input class="input big" id="fAmt" inputmode="decimal" placeholder="0" value="${h.amount || ''}"></div>
     <div class="field"><label>${owner ? 'จ่ายค่าแปลง' : 'ของแปลง'}</label>${plotChips(h.plotId, { allowNone: !owner })}</div>
-    ${owner ? `<p class="hint" id="ownerInfo">${ownerInfo()}</p>` : ''}
+    ${owner && !openPlots().length ? '<p class="hint">ยังไม่มีแปลง เพิ่มแปลงก่อนที่แท็บ 🌳 แปลง แล้วค่อยบันทึกจ่ายเจ้าของสวน</p>' : ''}
+    ${owner && openPlots().length ? `<p class="hint" id="ownerInfo">${ownerInfo()}</p>` : ''}
     <div class="field"><label>${owner ? 'หมายเหตุ เช่น มัดจำ, งวดที่ 2' : 'จ่ายค่าอะไร (ไม่บังคับ)'}</label><input class="input" id="fNote" value="${esc(h.note)}"></div>
     ${photoBlock('ถ่ายรูปใบเสร็จ (ไม่บังคับ)')}
     ${dateField(h.date)}
     <button class="btn" id="saveBtn">บันทึก</button>
     ${rec ? '<button class="btn danger" id="delBtn">ลบรายการนี้</button>' : ''}
   `, (root) => {
-    bindChips(root, '[data-pid]', (b) => { h.plotId = b.dataset.pid || null; if (owner) $('#ownerInfo', root).textContent = ownerInfo(); });
+    bindChips(root, '[data-pid]', (b) => { h.plotId = b.dataset.pid || null; const oi = $('#ownerInfo', root); if (oi) oi.textContent = ownerInfo(); });
     bindPhoto(root, h);
     $('#saveBtn', root).onclick = async () => {
       const a = num($('#fAmt', root).value);
@@ -720,40 +719,71 @@ function viewWorker(id) {
 function viewPlots() {
   setTitle('แปลง');
   const groups = STATUS_ORDER.map((st) => ({ st, list: S.plots.filter((p) => p.status === st) })).filter((g) => g.list.length);
+  const past = pastPlots();
   view(`
-    <div class="btn-row"><button class="btn" id="newPlot">＋ เพิ่มแปลง</button><button class="btn secondary" id="estBtn">🧮 ประเมินราคา</button></div>
+    <button class="btn" id="newPlot">＋ เพิ่มแปลง</button>
+    ${past.length ? '<button class="btn secondary mt" id="pastBtn">📋 แปลงที่เคยตัด (ไว้เทียบตอนประเมินราคา)</button>' : ''}
     ${groups.map((g) => `<div class="sec">${STATUSES[g.st]}</div><div class="list">${g.list.map(plotRow).join('')}</div>`).join('') || '<div class="empty mt">ยังไม่มีแปลง<br>กด "เพิ่มแปลง" เมื่อไปดูแปลงใหม่</div>'}
     <div class="sec">อื่นๆ</div>
     <div class="list">
       <a class="row" href="#/workers"><span class="ic">👷</span><div class="grow"><div class="t">ลูกน้อง</div></div><span class="chev">›</span></a>
-      <a class="row" href="#/mills"><span class="ic">🏭</span><div class="grow"><div class="t">โรงงานและราคารับซื้อ</div></div><span class="chev">›</span></a>
+      <a class="row" href="#/mills"><span class="ic">🏭</span><div class="grow"><div class="t">โรงงานที่ขายไม้</div></div><span class="chev">›</span></a>
     </div>
   `);
   $('#newPlot').onclick = () => plotSheet();
-  $('#estBtn').onclick = () => estimateSheet();
+  const pb = $('#pastBtn'); if (pb) pb.onclick = () => pastPlotsSheet();
   $$('[data-plot]').forEach((el) => (el.onclick = () => (location.hash = '#/plot/' + el.dataset.plot)));
 }
+const plotFacts = (p) => [num(p.age) ? `อายุ ${fmt(p.age)} ปี` : '', num(p.trees) ? `${fmt(p.trees)} ต้น` : '', num(p.rai) ? `${fmt(p.rai)} ไร่` : '', SIZES[p.size] || ''].filter(Boolean).join(' · ');
 function plotRow(p) {
   const st = plotStats(p);
-  let s = [p.owner, num(p.rai) ? `${fmt(p.rai)} ไร่` : '', num(p.trees) ? `${fmt(p.trees)} ต้น` : ''].filter(Boolean).join(' · ');
+  const s = [p.owner, plotFacts(p)].filter(Boolean).join(' · ');
   let right = '';
   if (['cutting', 'done', 'closed'].includes(p.status) && (st.sold || st.runCost)) right = `<span class="am ${st.profit >= 0 ? 'in' : 'out'}">${st.profit >= 0 ? '+' : '−'}${fmt(Math.abs(st.profit))}</span>`;
-  else if (p.estimate) right = `<span class="am muted">เสนอไม่เกิน ${fmt(estimateCalc(p.estimate).maxOffer)}</span>`;
+  else if (num(p.price)) right = `<span class="am muted">${fmt(p.price)}</span>`;
   return `<div class="row" data-plot="${p.id}"><span class="ic">${p.id === S.settings.curPlotId && p.status === 'cutting' ? '🪓' : '🌳'}</span><div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${esc(s)}</div></div>${right}</div>`;
+}
+// Plots already cut (sold wood), newest first: what was paid and what came out, to compare when judging a new plot.
+function pastPlots() {
+  return S.plots.filter((p) => ['done', 'closed'].includes(p.status) || (p.status === 'cutting' && plotStats(p).sold))
+    .map((p) => {
+      const dates = [...S.sales, ...S.wages].filter((x) => x.plotId === p.id).map((x) => x.date).sort();
+      return { p, st: plotStats(p), last: dates.at(-1) || p.created || '' };
+    })
+    .sort((a, b) => b.last.localeCompare(a.last));
+}
+function pastPlotsSheet() {
+  const list = pastPlots();
+  openSheet(`
+    <h2>📋 แปลงที่เคยตัด<button class="x" data-close>×</button></h2>
+    <p class="hint">ไว้เทียบตอนไปดูแปลงใหม่: แปลงแบบไหน ซื้อเท่าไหร่ ได้ไม้จริงเท่าไหร่</p>
+    ${list.map(({ p, st }) => {
+      const t = st.t.log + st.t.fire;
+      return `<div class="card" data-goplot="${p.id}" style="cursor:pointer"><h3>${esc(p.name)} ${p.status === 'cutting' ? '<span class="status-pill cutting">ยังตัดอยู่</span>' : ''}</h3>
+        ${plotFacts(p) ? `<p class="hint" style="margin:-4px 0 6px">${esc(plotFacts(p))}</p>` : ''}
+        <div class="kv"><span class="k">ซื้อมา</span><span class="v">${st.buyCost ? money(st.buyCost) : '-'}</span></div>
+        <div class="kv"><span class="k">ได้ไม้</span><span class="v">${tons(t)}${t ? `<br><small style="font-weight:500;color:var(--muted)">ท่อน ${fmt(st.t.log)} · ฟืน ${fmt(st.t.fire)}</small>` : ''}</span></div>
+        ${num(p.rai) && t ? `<div class="kv"><span class="k">เฉลี่ยต่อไร่</span><span class="v">${tons(t / num(p.rai))}</span></div>` : ''}
+        ${st.days ? `<div class="kv"><span class="k">ตัด</span><span class="v">${st.days} วัน</span></div>` : ''}
+        <div class="kv"><span class="k">${st.profit >= 0 ? 'กำไร' : 'ขาดทุน'}</span><span class="v" style="color:${st.profit >= 0 ? 'var(--in)' : 'var(--out)'}">${money(st.profit)}</span></div>
+      </div>`;
+    }).join('') || '<div class="empty">ยังไม่มีแปลงที่ตัดแล้ว</div>'}
+  `, (root) => {
+    $$('[data-goplot]', root).forEach((el) => (el.onclick = () => { closeSheet(); setTimeout(() => (location.hash = '#/plot/' + el.dataset.goplot), 90); }));
+  });
 }
 function viewPlot(id) {
   const p = plotById(id); if (!p) { location.hash = '#/plots'; return; }
   setTitle(p.name);
-  const st = plotStats(p), est = p.estimate ? estimateCalc(p.estimate) : null;
-  const tonRow = (k) => {
-    const e = est ? est.t[k] : 0, a = st.t[k];
-    return `<div class="kv"><span class="k">${KINDS[k].name}</span><span class="v">${tons(a)}${e ? ` / ${tons(e)}` : ''}</span></div>${e ? `<div class="bar"><i style="width:${Math.min(100, (a / e) * 100)}%"></i></div>` : ''}`;
-  };
-  const totalEst = est ? est.t.log + est.t.fire : 0, totalAct = st.t.log + st.t.fire;
+  const st = plotStats(p);
+  const totalAct = st.t.log + st.t.fire, guess = num(p.guessTons);
+  // wages grouped per day, so labour shows as a cost line like fuel does
+  const wageDays = {};
+  for (const w of S.wages.filter((x) => x.plotId === id)) (wageDays[w.date] = wageDays[w.date] || []).push(w);
   const records = [...S.sales.filter((x) => x.plotId === id).map((x) => ({ d: x.date, t: x.t || '', html: saleRow(x, true) })),
-    ...S.expenses.filter((x) => x.plotId === id).map((x) => ({ d: x.date, t: x.t || '', html: expRow(x, true) }))]
+    ...S.expenses.filter((x) => x.plotId === id).map((x) => ({ d: x.date, t: x.t || '', html: expRow(x, true) })),
+    ...Object.entries(wageDays).map(([d, ws]) => ({ d, t: ws.reduce((a, w) => (w.t > a ? w.t : a), ''), html: `<div class="row" data-wage="${d}"><span class="ic">👷</span><div class="grow"><div class="t">ค่าแรงลูกน้อง ${ws.length} คน</div><div class="s">${thDate(d)} · ${esc(ws.map((w) => workerName(w.workerId)).join(', '))}</div></div><span class="am out">−${fmt(sum(ws, (w) => w.amount))}</span></div>` }))]
     .sort((a, b) => b.d.localeCompare(a.d) || b.t.localeCompare(a.t));
-  const hasAny = records.length || S.wages.some((x) => x.plotId === id);
   view(`
     <div class="chips" id="stChips">${Object.entries(STATUSES).map(([k, v]) => `<button class="chip ${p.status === k ? 'on' : ''}" data-st="${k}">${v}</button>`).join('')}</div>
     ${p.status !== 'closed' && p.status !== 'nobuy' && p.id !== S.settings.curPlotId ? '<button class="btn secondary" id="makeCur" style="margin-bottom:12px">🪓 ตั้งเป็นแปลงที่กำลังตัด</button>' : ''}
@@ -761,47 +791,51 @@ function viewPlot(id) {
     <div class="card"><h3>ข้อมูลแปลง</h3>
       ${p.owner ? `<div class="kv"><span class="k">เจ้าของสวน</span><span class="v">${esc(p.owner)}</span></div>` : ''}
       ${p.phone ? `<div class="kv"><span class="k">เบอร์โทร</span><span class="v"><a href="tel:${esc(p.phone)}" style="color:var(--brand)">📞 ${esc(p.phone)}</a></span></div>` : ''}
-      ${num(p.rai) ? `<div class="kv"><span class="k">เนื้อที่</span><span class="v">${fmt(p.rai)} ไร่</span></div>` : ''}
-      ${num(p.trees) ? `<div class="kv"><span class="k">จำนวนต้น</span><span class="v">${fmt(p.trees)} ต้น</span></div>` : ''}
       ${num(p.age) ? `<div class="kv"><span class="k">อายุต้นยาง</span><span class="v">${fmt(p.age)} ปี</span></div>` : ''}
+      ${num(p.trees) ? `<div class="kv"><span class="k">จำนวนต้น</span><span class="v">${fmt(p.trees)} ต้น</span></div>` : ''}
+      ${SIZES[p.size] ? `<div class="kv"><span class="k">ขนาดต้น</span><span class="v">${SIZES[p.size]}</span></div>` : ''}
+      ${num(p.rai) ? `<div class="kv"><span class="k">เนื้อที่</span><span class="v">${fmt(p.rai)} ไร่</span></div>` : ''}
+      ${guess ? `<div class="kv"><span class="k">ประเมินไว้ว่าได้ไม้</span><span class="v">ประมาณ ${tons(guess)}</span></div>` : ''}
       ${p.note ? `<div class="kv"><span class="k">หมายเหตุ</span><span class="v">${esc(p.note)}</span></div>` : ''}
       ${p.lat ? `<a class="btn secondary small mt" style="display:inline-flex;align-items:center" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank">📍 เปิดแผนที่ไปแปลง</a>` : ''}
       ${p.photo ? '<button class="btn secondary small mt" id="seePhoto">🖼 ดูรูปแปลง</button>' : ''}
-      <div class="btn-row mt"><button class="btn secondary small" id="editPlot">✏️ แก้ไขข้อมูล</button><button class="btn secondary small" id="estPlot">🧮 ${p.estimate ? 'แก้การประเมิน' : 'ประเมินราคา'}</button></div>
+      <div class="btn-row mt"><button class="btn secondary small" id="editPlot">✏️ แก้ไขข้อมูลแปลง</button></div>
     </div>
-    ${est ? `<div class="card"><h3>🧮 ประเมินไว้</h3>
-      <div class="kv"><span class="k">ไม้ที่คาดว่าจะได้</span><span class="v">${tons(totalEst)}</span></div>
-      <div class="kv"><span class="k">ขายได้ประมาณ</span><span class="v">${fmt(est.revenue)}</span></div>
-      <div class="kv"><span class="k">ค่าตัดประมาณ</span><span class="v">${fmt(est.cost)}</span></div>
-      <div class="kv total"><span class="k">เสนอซื้อได้ไม่เกิน</span><span class="v">${money(est.maxOffer)}</span></div></div>` : ''}
     <div class="card"><h3>🤝 ค่าซื้อแปลง</h3>
       <div class="kv"><span class="k">ราคาตกลง</span><span class="v">${num(p.price) ? money(p.price) : 'ยังไม่ได้ใส่'}</span></div>
       <div class="kv"><span class="k">จ่ายเจ้าของสวนแล้ว</span><span class="v">${money(st.ownerPaid)}</span></div>
       ${num(p.price) ? `<div class="kv total"><span class="k">ยังค้างจ่าย</span><span class="v" style="color:${st.owed ? 'var(--owe)' : 'var(--in)'}">${money(st.owed)}</span></div>` : ''}
       <button class="btn secondary small mt" id="payOwner">🤝 บันทึกจ่ายเจ้าของสวน</button>
     </div>
-    ${(st.sold || st.runCost || est) ? `<div class="card"><h3>🪵 ไม้ที่ขายแล้ว${est ? ' / ที่ประเมินไว้' : ''}</h3>${tonRow('log')}${tonRow('fire')}
-      ${est && totalAct && ['done', 'closed'].includes(p.status) ? `<p class="hint mt" style="margin-bottom:0">ได้จริง ${Math.round((totalAct / totalEst) * 100)}% ของที่ประเมิน</p>` : ''}</div>` : ''}
+    ${totalAct || guess ? `<div class="card"><h3>🪵 ไม้ที่ขายแล้ว</h3>
+      <div class="kv"><span class="k">ไม้ท่อน</span><span class="v">${tons(st.t.log)}</span></div>
+      <div class="kv"><span class="k">ไม้ฟืน</span><span class="v">${tons(st.t.fire)}</span></div>
+      <div class="kv total"><span class="k">รวม</span><span class="v">${tons(totalAct)}</span></div>
+      ${guess ? `<p class="hint mt" style="margin-bottom:2px">ประเมินไว้ประมาณ ${tons(guess)} · ได้แล้ว ${Math.round((totalAct / guess) * 100)}%</p><div class="bar"><i style="width:${Math.min(100, (totalAct / guess) * 100)}%"></i></div>` : ''}
+      ${num(p.rai) && totalAct ? `<p class="hint mt" style="margin-bottom:0">เฉลี่ย ${tons(totalAct / num(p.rai))} ต่อไร่</p>` : ''}
+    </div>` : ''}
     <div class="card"><h3>💰 กำไรของแปลงนี้${['done', 'closed'].includes(p.status) ? '' : ' (ถึงตอนนี้)'}</h3>
       <div class="kv"><span class="k">ขายได้</span><span class="v" style="color:var(--in)">+${fmt(st.sold)}</span></div>
-      <div class="kv"><span class="k">ค่าซื้อแปลง</span><span class="v">−${fmt(st.buyCost)}</span></div>
+      <div class="kv"><span class="k">ค่าซื้อแปลง${num(p.price) ? '' : ' (ที่จ่ายแล้ว)'}</span><span class="v">−${fmt(st.buyCost)}</span></div>
       <div class="kv"><span class="k">ค่าแรงลูกน้อง${st.days ? ` (${st.days} วัน)` : ''}</span><span class="v">−${fmt(st.wageSum)}</span></div>
       ${['fuel', 'repair', 'other'].filter((c) => st.byCat[c]).map((c) => `<div class="kv"><span class="k">${CATS[c].name}</span><span class="v">−${fmt(st.byCat[c])}</span></div>`).join('')}
       <div class="kv total"><span class="k">${st.profit >= 0 ? 'กำไร' : 'ขาดทุน'}</span><span class="v" style="color:${st.profit >= 0 ? 'var(--in)' : 'var(--out)'}">${money(st.profit)}</span></div>
+      ${!['done', 'closed'].includes(p.status) && st.profit < 0 && st.buyCost ? '<p class="hint mt" style="margin-bottom:0">ยังตัดไม่หมด ขาดทุนเพราะจ่ายค่าแปลงไปก่อน จะกลับเป็นกำไรเมื่อขายไม้ได้มากพอ</p>' : ''}
     </div>
-    ${records.length ? `<div class="sec">รายการของแปลงนี้</div><div class="list">${records.slice(0, 60).map((x) => x.html).join('')}</div>` : ''}
-    ${!hasAny ? '<button class="btn danger" id="delPlot">ลบแปลงนี้</button>' : ''}
+    ${records.length ? `<div class="sec">รายการของแปลงนี้</div><div class="list">${records.slice(0, 80).map((x) => x.html).join('')}</div>` : ''}
+    ${!records.length ? '<button class="btn danger" id="delPlot">ลบแปลงนี้</button>' : ''}
   `);
   $$('[data-st]').forEach((b) => (b.onclick = async () => {
-    p.status = b.dataset.st;
+    const next = b.dataset.st;
+    if (next === 'closed' && st.owed && !ask(`ยังค้างจ่ายเจ้าของสวน ${money(st.owed)} ปิดบัญชีเลยไหม?`)) return;
+    p.status = next;
     if (p.status === 'cutting') S.settings.curPlotId = p.id;
     else if (S.settings.curPlotId === p.id && ['closed', 'nobuy', 'done'].includes(p.status)) S.settings.curPlotId = null;
     await save(); refresh(); toast(`สถานะ: ${STATUSES[p.status]}`);
   }));
   const mc = $('#makeCur'); if (mc) mc.onclick = async () => { S.settings.curPlotId = p.id; if (p.status !== 'cutting') p.status = 'cutting'; await save(); refresh(); toast('ตั้งเป็นแปลงที่กำลังตัดแล้ว'); };
   $('#editPlot').onclick = () => plotSheet(p);
-  $('#estPlot').onclick = () => estimateSheet(p);
-  $('#payOwner').onclick = () => { viewDate = todayISO(); expenseSheet('owner', null); setTimeout(() => { const c = $(`#sheetBody [data-pid="${p.id}"]`); if (c) c.click(); }, 30); };
+  $('#payOwner').onclick = () => { viewDate = todayISO(); expenseSheet('owner', null, p.id); };
   const sp = $('#seePhoto'); if (sp) sp.onclick = () => viewPhoto(p.photo);
   const dp = $('#delPlot'); if (dp) dp.onclick = async () => { if (!ask(`ลบแปลง ${p.name}?`)) return; await dropPhoto(p); S.plots = S.plots.filter((x) => x !== p); if (S.settings.curPlotId === p.id) S.settings.curPlotId = null; await save(); location.hash = '#/plots'; };
   bindRows($('#view'));
@@ -816,8 +850,8 @@ async function getPosition() {
   }
   return new Promise((res, rej) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((r) => res(r.coords), rej, { enableHighAccuracy: true, timeout: 20000 }) : rej(new Error('no geo')));
 }
-function plotSheet(rec, { makeCurrent = false, estimate = null } = {}) {
-  const h = rec ? { ...rec } : { name: '', owner: '', phone: '', rai: '', trees: '', age: '', price: '', note: '', lat: null, lng: null, photo: null, status: makeCurrent ? 'cutting' : 'look' };
+function plotSheet(rec, { makeCurrent = false } = {}) {
+  const h = rec ? { ...rec } : { name: '', owner: '', phone: '', rai: '', trees: '', age: '', size: '', guessTons: '', price: '', note: '', lat: null, lng: null, photo: null, status: makeCurrent ? 'cutting' : 'look' };
   openSheet(`
     <h2>🌳 ${rec ? 'แก้ไขแปลง' : 'เพิ่มแปลงใหม่'}<button class="x" data-close>×</button></h2>
     <div class="field"><label>ชื่อแปลง (เรียกให้จำง่าย)</label><input class="input" id="fName" placeholder="เช่น สวนลุงชม หลังวัด" value="${esc(h.name)}"></div>
@@ -826,11 +860,14 @@ function plotSheet(rec, { makeCurrent = false, estimate = null } = {}) {
       <div class="field"><label>เบอร์โทร</label><input class="input" id="fPhone" inputmode="tel" value="${esc(h.phone)}"></div>
     </div>
     <div class="two">
-      <div class="field"><label>ไร่</label><input class="input" id="fRai" inputmode="decimal" value="${h.rai || ''}"></div>
+      <div class="field"><label>อายุยาง (ปี)</label><input class="input" id="fAge" inputmode="numeric" value="${h.age || ''}"></div>
       <div class="field"><label>จำนวนต้น</label><input class="input" id="fTrees" inputmode="numeric" value="${h.trees || ''}"></div>
-      <div class="field"><label>อายุ (ปี)</label><input class="input" id="fAge" inputmode="numeric" value="${h.age || ''}"></div>
+      <div class="field"><label>ไร่</label><input class="input" id="fRai" inputmode="decimal" value="${h.rai || ''}"></div>
     </div>
-    <div class="field"><label>ราคาที่ตกลงซื้อ (บาท) ถ้ายังไม่ตกลง เว้นไว้ก่อน</label><input class="input" id="fPrice" inputmode="decimal" value="${h.price || ''}"></div>
+    <div class="field"><label>ขนาดต้นคร่าวๆ</label><div class="chips" id="sizeChips">${Object.entries(SIZES).map(([k, v]) => `<button type="button" class="chip ${h.size === k ? 'on' : ''}" data-size="${k}">${v}</button>`).join('')}</div></div>
+    <div class="field"><label>ประเมินด้วยตาว่าได้ไม้ประมาณกี่ตัน (ไม่บังคับ)</label><input class="input" id="fGuess" inputmode="decimal" value="${h.guessTons || ''}"></div>
+    <p class="hint">ใส่ไว้แล้วแอพจะเทียบกับที่ขายได้จริงตอนตัดเสร็จ ช่วยให้ประเมินแปลงต่อไปแม่นขึ้น</p>
+    <div class="field"><label>ราคาที่ตกลงซื้อเหมาแปลง (บาท) ถ้ายังไม่ตกลง เว้นไว้ก่อน</label><input class="input" id="fPrice" inputmode="decimal" value="${h.price || ''}"></div>
     <button type="button" class="btn secondary small" id="gpsBtn" style="margin-bottom:6px">📍 ${h.lat ? 'บันทึกพิกัดใหม่ (ยืนอยู่ที่แปลง)' : 'บันทึกพิกัดตรงนี้ (ยืนอยู่ที่แปลง)'}</button>
     <p class="hint" id="gpsTxt" style="margin-top:0">${h.lat ? `บันทึกพิกัดไว้แล้ว (${(+h.lat).toFixed(5)}, ${(+h.lng).toFixed(5)})` : ''}</p>
     ${photoBlock('ถ่ายรูปแปลง (ไม่บังคับ)')}
@@ -838,6 +875,10 @@ function plotSheet(rec, { makeCurrent = false, estimate = null } = {}) {
     <button class="btn" id="saveBtn">บันทึก</button>
   `, (root) => {
     bindPhoto(root, h);
+    $$('[data-size]', root).forEach((b) => (b.onclick = () => {
+      const on = h.size !== b.dataset.size; h.size = on ? b.dataset.size : '';
+      $$('[data-size]', root).forEach((x) => x.classList.toggle('on', on && x === b));
+    }));
     $('#gpsBtn', root).onclick = async () => {
       $('#gpsTxt', root).textContent = 'กำลังหาพิกัด...';
       try { const c = await getPosition(); h.lat = +c.latitude.toFixed(6); h.lng = +c.longitude.toFixed(6); $('#gpsTxt', root).textContent = `บันทึกพิกัดแล้ว (${h.lat.toFixed(5)}, ${h.lng.toFixed(5)})`; }
@@ -848,12 +889,12 @@ function plotSheet(rec, { makeCurrent = false, estimate = null } = {}) {
       const r = rec || { id: uid(), created: todayISO(), status: h.status };
       Object.assign(r, {
         name, owner: $('#fOwner', root).value.trim(), phone: $('#fPhone', root).value.trim(), rai: num($('#fRai', root).value) || '', trees: num($('#fTrees', root).value) || '',
-        age: num($('#fAge', root).value) || '', price: num($('#fPrice', root).value) || '', note: $('#fNote', root).value.trim(), lat: h.lat, lng: h.lng,
+        age: num($('#fAge', root).value) || '', size: h.size || '', guessTons: num($('#fGuess', root).value) || '', price: num($('#fPrice', root).value) || '',
+        note: $('#fNote', root).value.trim(), lat: h.lat, lng: h.lng,
       });
-      if (estimate) r.estimate = estimate;
       await storePhoto(r, h);
       if (!rec) { S.plots.push(r); if (makeCurrent) S.settings.curPlotId = r.id; }
-      if (r.price && ['look'].includes(r.status)) r.status = 'nego';
+      if (r.price && r.status === 'look') r.status = 'nego';
       await save(); closeSheet();
       setTimeout(() => { if (!rec && !makeCurrent) location.hash = '#/plot/' + r.id; else refresh(); }, 90);
       toast(rec ? 'บันทึกแล้ว' : 'เพิ่มแปลงแล้ว');
@@ -861,82 +902,26 @@ function plotSheet(rec, { makeCurrent = false, estimate = null } = {}) {
   });
 }
 
-// ---------- ประเมินราคาแปลง ----------
-function avgDailyWage() {
-  const byDay = {}; for (const w of S.wages) byDay[w.date] = (byDay[w.date] || 0) + w.amount;
-  const v = Object.values(byDay); return v.length ? Math.round(sum(v) / v.length) : '';
-}
-const bestPrice = (kind) => Math.max(0, ...S.mills.map((m) => num(m.price && m.price[kind])), lastPrice(null, kind) || 0) || '';
-function estimateSheet(plot) {
-  const e = plot && plot.estimate ? { ...plot.estimate } : {
-    method: num(plot?.rai) || !num(plot?.trees) ? 'rai' : 'tree', count: '', perLog: '', perFire: '',
-    priceLog: bestPrice('log'), priceFire: bestPrice('fire'), days: '', wage: avgDailyWage(), fuel: '', target: '',
-  };
-  if (!e.count && plot) e.count = e.method === 'rai' ? (plot.rai || '') : (plot.trees || '');
-  const unit = () => (e.method === 'rai' ? 'ไร่' : 'ต้น');
-  const f = (id, label, val, hint = '') => `<div class="field"><label>${label}</label><input class="input" id="${id}" inputmode="decimal" value="${val || ''}">${hint}</div>`;
-  openSheet(`
-    <h2>🧮 ประเมินราคาแปลง<button class="x" data-close>×</button></h2>
-    ${plot ? `<p class="hint">${esc(plot.name)}</p>` : '<p class="hint">ใส่ตัวเลขจากที่ไปดูแปลงมา แอพคำนวณราคาที่เสนอซื้อได้ไม่เกินเท่าไหร่</p>'}
-    <div class="toggle" id="mT"><button type="button" data-m="rai" class="${e.method === 'rai' ? 'on' : ''}">คิดต่อไร่</button><button type="button" data-m="tree" class="${e.method === 'tree' ? 'on' : ''}">คิดต่อต้น</button></div>
-    <div class="field"><label>จำนวน<span class="u">${unit()}</span></label><input class="input" id="eCount" inputmode="decimal" value="${e.count || ''}"></div>
-    <div class="two">${f('ePerLog', `ไม้ท่อน ตันต่อ<span class="u">${unit()}</span>`, e.perLog)}${f('ePerFire', `ไม้ฟืน ตันต่อ<span class="u">${unit()}</span>`, e.perFire)}</div>
-    <div class="two">${f('ePriceLog', 'ราคาไม้ท่อน บาท/ตัน', e.priceLog)}${f('ePriceFire', 'ราคาไม้ฟืน บาท/ตัน', e.priceFire)}</div>
-    <div class="two">${f('eDays', 'ตัดกี่วัน', e.days)}${f('eWage', 'ค่าแรงทั้งทีม/วัน', e.wage)}</div>
-    <div class="two">${f('eFuel', 'ค่าน้ำมันทั้งแปลง', e.fuel)}${f('eTarget', 'อยากได้กำไร', e.target)}</div>
-    <div class="card" id="eOut"></div>
-    <button class="btn" id="saveBtn">${plot ? 'บันทึกการประเมินในแปลงนี้' : 'บันทึกเป็นแปลงใหม่'}</button>
-  `, (root) => {
-    const ids = { count: 'eCount', perLog: 'ePerLog', perFire: 'ePerFire', priceLog: 'ePriceLog', priceFire: 'ePriceFire', days: 'eDays', wage: 'eWage', fuel: 'eFuel', target: 'eTarget' };
-    const read = () => { for (const [k, id] of Object.entries(ids)) e[k] = num($('#' + id, root).value) || ''; };
-    const upd = () => {
-      read(); const c = estimateCalc(e);
-      $('#eOut', root).innerHTML = `
-        <div class="kv"><span class="k">ไม้ท่อน</span><span class="v">${tons(c.t.log)} × ${fmt(num(e.priceLog))} = ${fmt(c.t.log * num(e.priceLog))}</span></div>
-        <div class="kv"><span class="k">ไม้ฟืน</span><span class="v">${tons(c.t.fire)} × ${fmt(num(e.priceFire))} = ${fmt(c.t.fire * num(e.priceFire))}</span></div>
-        <div class="kv"><span class="k">ค่าแรง + น้ำมัน</span><span class="v">−${fmt(c.cost)}</span></div>
-        <div class="kv"><span class="k">กำไรที่อยากได้</span><span class="v">−${fmt(num(e.target))}</span></div>
-        <div class="kv total"><span class="k">เสนอซื้อได้ไม่เกิน</span><span class="v" style="color:${c.maxOffer > 0 ? 'var(--brand)' : 'var(--out)'}">${money(c.maxOffer)}${c.maxOffer < 0 ? ' (ไม่คุ้ม)' : ''}</span></div>`;
-    };
-    upd();
-    $$('input', root).forEach((i) => (i.oninput = upd));
-    bindChips(root, '#mT button', (b) => { e.method = b.dataset.m; $$('.u', root).forEach((s) => (s.textContent = unit())); upd(); });
-    $('#saveBtn', root).onclick = async () => {
-      read(); if (!num(e.count)) { toast('ใส่จำนวนไร่หรือต้นก่อน'); return; }
-      const saved = { ...e };
-      if (plot) {
-        plot.estimate = saved;
-        if (e.method === 'rai' && !num(plot.rai)) plot.rai = e.count;
-        if (e.method === 'tree' && !num(plot.trees)) plot.trees = e.count;
-        await done('บันทึกการประเมินแล้ว');
-      } else {
-        swapSheet(() => plotSheet(null, { estimate: saved }));
-        setTimeout(() => { const el = $(e.method === 'rai' ? '#fRai' : '#fTrees'); if (el) el.value = e.count; }, 150);
-      }
-    };
-  });
-}
-
 // ---------- โรงงาน ----------
 function viewMills() {
   setTitle('โรงงาน');
+  const lastTxt = (m, k) => { const ls = lastSale(m.id, k); return ls ? `${KINDS[k].name} ${fmt(ls.price)} (${thDate(ls.date)})` : ''; };
   view(`
-    <p class="hint" style="margin-top:4px">ราคาล่าสุดจะอัปเดตเองทุกครั้งที่บันทึกขาย</p>
-    <div class="list">${S.mills.map((m) => `<div class="row" data-mill="${m.id}"><span class="ic">🏭</span><div class="grow"><div class="t">${esc(m.name)}</div><div class="s">${Object.keys(KINDS).map((k) => `${KINDS[k].name} ${num(m.price?.[k]) ? fmt(m.price[k]) : '-'}`).join(' · ')} บาท/ตัน</div></div><span class="chev">›</span></div>`).join('') || '<div class="empty">ยังไม่มีโรงงาน</div>'}</div>
+    <p class="hint" style="margin-top:4px">ราคาไม้เปลี่ยนทุกวัน แอพจึงแสดงแค่ราคาครั้งล่าสุดที่ขายจริง ไว้ดูเทียบ</p>
+    <div class="list">${S.mills.map((m) => { const s = [lastTxt(m, 'log'), lastTxt(m, 'fire')].filter(Boolean).join(' · '); return `<div class="row" data-mill="${m.id}"><span class="ic">🏭</span><div class="grow"><div class="t">${esc(m.name)}</div><div class="s">${s ? 'ขายล่าสุด ' + esc(s) : 'ยังไม่เคยขาย'}</div></div><span class="chev">›</span></div>`; }).join('') || '<div class="empty">ยังไม่มีโรงงาน</div>'}</div>
     <button class="btn secondary" id="addMill">＋ เพิ่มโรงงาน</button>
   `);
   const sheet = (m) => openSheet(`
     <h2>🏭 ${m ? 'แก้ไขโรงงาน' : 'เพิ่มโรงงาน'}<button class="x" data-close>×</button></h2>
     <div class="field"><label>ชื่อโรงงาน</label><input class="input" id="fName" value="${esc(m?.name)}"></div>
     <div class="field"><label>เบอร์โทร</label><input class="input" id="fPhone" inputmode="tel" value="${esc(m?.phone)}"></div>
-    <div class="two"><div class="field"><label>ราคาไม้ท่อน บาท/ตัน</label><input class="input" id="fLog" inputmode="decimal" value="${m?.price?.log || ''}"></div>
-    <div class="field"><label>ราคาไม้ฟืน บาท/ตัน</label><input class="input" id="fFire" inputmode="decimal" value="${m?.price?.fire || ''}"></div></div>
+    ${m?.phone ? `<a class="btn secondary" style="display:flex;align-items:center;justify-content:center;margin-bottom:12px" href="tel:${esc(m.phone)}">📞 โทรถามราคาวันนี้</a>` : ''}
     <button class="btn" id="saveBtn">บันทึก</button>
     ${m && !S.sales.some((s) => s.millId === m.id) ? '<button class="btn danger" id="delBtn">ลบโรงงานนี้</button>' : ''}`, (root) => {
     $('#saveBtn', root).onclick = async () => {
       const n = $('#fName', root).value.trim(); if (!n) return toast('ใส่ชื่อก่อน');
-      const r = m || { id: uid(), price: {} };
-      Object.assign(r, { name: n, phone: $('#fPhone', root).value.trim(), price: { log: num($('#fLog', root).value), fire: num($('#fFire', root).value) } });
+      const r = m || { id: uid() };
+      Object.assign(r, { name: n, phone: $('#fPhone', root).value.trim() });
       if (!m) S.mills.push(r);
       await done('บันทึกแล้ว');
     };
@@ -958,7 +943,7 @@ function viewSettings() {
     </div>
     <div class="list">
       <a class="row" href="#/workers"><span class="ic">👷</span><div class="grow"><div class="t">ลูกน้อง</div></div><span class="chev">›</span></a>
-      <a class="row" href="#/mills"><span class="ic">🏭</span><div class="grow"><div class="t">โรงงานและราคารับซื้อ</div></div><span class="chev">›</span></a>
+      <a class="row" href="#/mills"><span class="ic">🏭</span><div class="grow"><div class="t">โรงงานที่ขายไม้</div></div><span class="chev">›</span></a>
       <div class="row" id="csv"><span class="ic">📄</span><div class="grow"><div class="t">ส่งออกรายการเป็นไฟล์ Excel (CSV)</div><div class="s">ทุกรายการขาย ค่าใช้จ่าย ค่าแรง</div></div><span class="chev">›</span></div>
     </div>
     <p class="hint center">บัญชีไม้ยาง · ข้อมูลไม่ถูกส่งออกไปที่ไหน</p>

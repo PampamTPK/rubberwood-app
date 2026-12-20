@@ -11,7 +11,7 @@ function viewHome() {
   const netCls = !T.sales.length && !T.spent ? 'zero' : T.net >= 0 ? 'pos' : 'neg';
   const netLabel = netCls === 'zero' ? `${isToday ? 'วันนี้' : 'วันนั้น'}ยังไม่มีรายการ` : T.net >= 0 ? `${isToday ? 'วันนี้' : 'วันนั้น'}เหลือ: กำไร` : `${isToday ? 'วันนี้' : 'วันนั้น'}: ขาดทุน`;
   const wagesToday = T.wages.length;
-  const owe = sum(activeWorkers().map((w) => workerBalance(w.id)).filter((b) => b > 0));
+  const owe = sum(S.workers.map((w) => workerBalance(w.id)).filter((b) => b > 0));
   const adv = -sum(S.workers.map((w) => workerBalance(w.id)).filter((b) => b < 0));
   const unpaid = unpaidSales();
 
@@ -93,8 +93,6 @@ function saleSheet(rec) {
     kind: 'log', tons: '', price: '', plotId: curPlot()?.id || null, millId: millById(S.settings.lastMillId) ? S.settings.lastMillId : (S.mills[0]?.id || null),
     paid: true, date: viewDate, note: '', photo: null,
   };
-  let priceTouched = !!rec;
-  if (!rec) h.price = lastPrice(h.millId, h.kind) || '';
   const millsHtml = () => `${S.mills.map((m) => `<button type="button" class="chip ${m.id === h.millId ? 'on' : ''}" data-mid="${m.id}">${esc(m.name)}</button>`).join('')}<button type="button" class="chip" id="addMill">＋ เพิ่มโรงงาน</button>`;
   openSheet(`
     <h2>${rec ? 'แก้ไขรายการขาย' : '🪵 ขายไม้'}<button class="x" data-close>×</button></h2>
@@ -102,7 +100,8 @@ function saleSheet(rec) {
       ${Object.entries(KINDS).map(([k, v]) => `<button type="button" class="choice ${h.kind === k ? 'on' : ''}" data-kind="${k}"><span class="e">${v.e}</span>${v.name}</button>`).join('')}
     </div>
     <div class="field"><label>น้ำหนัก (ตัน) ตามใบชั่ง</label><input class="input big" id="fTons" inputmode="decimal" placeholder="0" value="${h.tons || ''}"></div>
-    <div class="field"><label>ราคาต่อตัน (บาท)</label><input class="input" id="fPrice" inputmode="decimal" placeholder="0" value="${h.price || ''}"></div>
+    <div class="field"><label>ราคาต่อตัน (บาท) ตามใบชั่งวันนี้</label><input class="input" id="fPrice" inputmode="decimal" placeholder="0" value="${h.price || ''}"></div>
+    <div class="chips" id="priceHint" style="margin-top:-6px"></div>
     <div class="result"><div class="lb">ได้เงิน</div><div class="am" id="fAmt">0 บาท</div></div>
     <div class="field"><label>ขายให้โรงงาน</label><div class="chips" id="millChips">${millsHtml()}</div></div>
     <div class="field"><label>ไม้จากแปลง</label>${plotChips(h.plotId)}</div>
@@ -115,16 +114,21 @@ function saleSheet(rec) {
   `, (root) => {
     const amt = () => r2(num($('#fTons', root).value) * num($('#fPrice', root).value));
     const upd = () => { $('#fAmt', root).textContent = money(amt()); };
-    const refillPrice = () => { if (!priceTouched) { const p = lastPrice(h.millId, h.kind); $('#fPrice', root).value = p || ''; upd(); } };
-    upd();
+    // Show the last real price for this mill and wood as a hint only; prices change daily.
+    const refillPrice = () => {
+      const ls = lastSale(h.millId, h.kind), el = $('#priceHint', root);
+      el.innerHTML = ls && (!rec || ls.id !== rec.id) ? `<button type="button" class="chip">ครั้งก่อน ${fmt(ls.price)} บาท/ตัน (${thDate(ls.date)}) แตะเพื่อใช้</button>` : '';
+      const b = $('button', el); if (b) b.onclick = () => { $('#fPrice', root).value = ls.price; upd(); };
+    };
+    upd(); refillPrice();
     $('#fTons', root).oninput = upd;
-    $('#fPrice', root).oninput = () => { priceTouched = true; upd(); };
+    $('#fPrice', root).oninput = upd;
     bindChips(root, '[data-kind]', (b) => { h.kind = b.dataset.kind; refillPrice(); });
     const bindMills = () => {
       bindChips(root, '[data-mid]', (b) => { h.millId = b.dataset.mid; refillPrice(); });
       $('#addMill', root).onclick = () => {
         const name = (prompt('ชื่อโรงงาน') || '').trim(); if (!name) return;
-        const m = { id: uid(), name, phone: '', price: {} }; S.mills.push(m); h.millId = m.id;
+        const m = { id: uid(), name, phone: '' }; S.mills.push(m); h.millId = m.id;
         $('#millChips', root).innerHTML = millsHtml(); bindMills(); refillPrice();
       };
     };
@@ -140,7 +144,7 @@ function saleSheet(rec) {
       Object.assign(r, { kind: h.kind, tons: t, price: p, amount: r2(t * p), plotId: h.plotId, millId: h.millId, paid: h.paid, note: $('#fNote', root).value.trim(), date: $('#fDate', root).value || viewDate });
       await storePhoto(r, h);
       if (!rec) S.sales.push(r);
-      const m = millById(h.millId); if (m) { m.price = m.price || {}; m.price[h.kind] = p; S.settings.lastMillId = m.id; }
+      if (millById(h.millId)) S.settings.lastMillId = h.millId;
       await done(rec ? 'แก้ไขแล้ว' : `บันทึกแล้ว +${fmt(r.amount)} บาท`);
     };
     const del = $('#delBtn', root);
@@ -163,10 +167,10 @@ function payMenu() {
     }));
   });
 }
-function expenseSheet(cat, rec) {
+function expenseSheet(cat, rec, presetPlotId) {
   const c = CATS[cat];
   const owner = cat === 'owner';
-  const defPlot = owner ? (curPlot()?.id || openPlots().find((p) => ['deposit', 'nego'].includes(p.status))?.id || null) : (curPlot()?.id || null);
+  const defPlot = presetPlotId || (owner ? (curPlot()?.id || openPlots().find((p) => ['deposit', 'nego'].includes(p.status))?.id || null) : (curPlot()?.id || null));
   const h = rec ? { ...rec } : { amount: '', plotId: defPlot, note: '', date: viewDate, photo: null };
   const ownerInfo = () => {
     const p = plotById(h.plotId); if (!p) return 'เลือกแปลงที่จ่ายค่าซื้อ';
@@ -177,14 +181,15 @@ function expenseSheet(cat, rec) {
     <h2>${c.e} ${rec ? 'แก้ไข' : ''}${c.name}<button class="x" data-close>×</button></h2>
     <div class="field"><label>จำนวนเงิน (บาท)</label><input class="input big" id="fAmt" inputmode="decimal" placeholder="0" value="${h.amount || ''}"></div>
     <div class="field"><label>${owner ? 'จ่ายค่าแปลง' : 'ของแปลง'}</label>${plotChips(h.plotId, { allowNone: !owner })}</div>
-    ${owner ? `<p class="hint" id="ownerInfo">${ownerInfo()}</p>` : ''}
+    ${owner && !openPlots().length ? '<p class="hint">ยังไม่มีแปลง เพิ่มแปลงก่อนที่แท็บ 🌳 แปลง แล้วค่อยบันทึกจ่ายเจ้าของสวน</p>' : ''}
+    ${owner && openPlots().length ? `<p class="hint" id="ownerInfo">${ownerInfo()}</p>` : ''}
     <div class="field"><label>${owner ? 'หมายเหตุ เช่น มัดจำ, งวดที่ 2' : 'จ่ายค่าอะไร (ไม่บังคับ)'}</label><input class="input" id="fNote" value="${esc(h.note)}"></div>
     ${photoBlock('ถ่ายรูปใบเสร็จ (ไม่บังคับ)')}
     ${dateField(h.date)}
     <button class="btn" id="saveBtn">บันทึก</button>
     ${rec ? '<button class="btn danger" id="delBtn">ลบรายการนี้</button>' : ''}
   `, (root) => {
-    bindChips(root, '[data-pid]', (b) => { h.plotId = b.dataset.pid || null; if (owner) $('#ownerInfo', root).textContent = ownerInfo(); });
+    bindChips(root, '[data-pid]', (b) => { h.plotId = b.dataset.pid || null; const oi = $('#ownerInfo', root); if (oi) oi.textContent = ownerInfo(); });
     bindPhoto(root, h);
     $('#saveBtn', root).onclick = async () => {
       const a = num($('#fAmt', root).value);
