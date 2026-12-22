@@ -352,9 +352,9 @@ function render(keepScroll = false) {
   const showActions = ['', 'summary'].includes(name);
   $('#actionbar').hidden = !showActions; document.body.classList.toggle('no-actions', !showActions);
   $('#topAction').innerHTML = '';
-  const y = window.scrollY;
+  const sc = $('#view'), y = sc.scrollTop;  // only the middle area scrolls; the bars never move
   fn(arg && decodeURIComponent(arg));
-  window.scrollTo(0, keepScroll ? y : 0);
+  sc.scrollTop = keepScroll ? y : 0;
 }
 const refresh = () => render(true);
 window.addEventListener('hashchange', () => render());

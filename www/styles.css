@@ -270,3 +270,22 @@ body { font-size: clamp(16px, 4.6vw, 19px); }
   .actionbar, .tabbar { left: 50%; right: auto; width: 640px; transform: translateX(-50%); }
   .tabbar { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 }
+
+/* ---------- fixed app frame ----------
+   The page itself never scrolls: top bar, the two big buttons and the tab bar are ordinary rows of a
+   full-height column, and only the middle area scrolls. Fast flicks can no longer make the bars shake. */
+html, body { height: 100%; overflow: hidden; }
+body, body.no-actions { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: 0; }
+.topbar, .actionbar, .tabbar { position: static; inset: auto; flex: none; transform: none; width: auto; left: auto; right: auto; }
+.topbar { height: auto; min-height: calc(60px + var(--safe-top)); }
+main {
+  flex: 1; min-height: 0; width: 100%; max-width: none; margin: 0;
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: 12px max(14px, calc((100% - 612px) / 2)) 24px;
+}
+.actionbar { background: var(--bg); border-top: 1px solid var(--line); padding: 10px max(14px, calc((100% - 612px) / 2)); }
+.tabbar { height: calc(68px + var(--safe-bottom)); }
+@media (max-width: 350px) { main { padding-left: 10px; padding-right: 10px; } .actionbar { padding: 8px 10px; } }
+@media (max-height: 640px) { .tabbar { height: calc(60px + var(--safe-bottom)); } body { padding-bottom: 0; } }
+@media (min-width: 700px) { .tabbar { border-left: 0; border-right: 0; } }
+.toast { top: calc(70px + var(--safe-top)); }
