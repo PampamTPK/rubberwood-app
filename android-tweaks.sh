@@ -18,10 +18,12 @@ sed -i 's#<style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.No
 sed -i 's#<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">#<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">\n        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>#' "$STYLES"
 
 # 4) Very large phone font settings blow the layout apart; let text grow at most 15% past normal.
+#    Also turn off Android's stretch effect when pulling past the top of the page.
 cat > "$ACTIVITY" <<'EOF'
 package com.pampam.maiyang;
 
 import android.os.Bundle;
+import android.view.View;
 import android.webkit.WebSettings;
 import com.getcapacitor.BridgeActivity;
 
@@ -31,6 +33,8 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         WebSettings s = getBridge().getWebView().getSettings();
         s.setTextZoom(Math.min(s.getTextZoom(), 115));
+        // No stretch effect when pulling past the top or bottom of the page.
+        getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
     }
 }
 EOF
@@ -40,4 +44,5 @@ grep -q ACCESS_FINE_LOCATION "$MANIFEST"
 grep -q 'windowSoftInputMode="adjustResize"' "$MANIFEST"
 grep -c windowOptOutEdgeToEdgeEnforcement "$STYLES" | grep -q 2
 grep -q setTextZoom "$ACTIVITY"
+grep -q OVER_SCROLL_NEVER "$ACTIVITY"
 echo "android tweaks applied"

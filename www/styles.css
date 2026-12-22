@@ -315,3 +315,6 @@ main { touch-action: pan-y; will-change: scroll-position; transform: translateZ(
 .row .grow { flex: 1 1 40%; }
 .row .t { overflow-wrap: anywhere; }
 .row .s { white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* no stretch/bounce when pulling past the top or bottom of a list (Android overscroll effect) */
+html, body, main, .sheet, .vscroll { overscroll-behavior: none; }
