@@ -361,6 +361,21 @@ window.addEventListener('hashchange', () => render());
 $('#backBtn').addEventListener('click', () => (history.length > 1 ? history.back() : (location.hash = '#/')));
 $('#sellBtn').addEventListener('click', () => saleSheet());
 $('#payBtn').addEventListener('click', () => payMenu());
+// ---------- big numbers always fit ----------
+// Money amounts and the big number boxes shrink their text until it fits on one line, so a large
+// figure never runs off the screen or breaks in the middle of a number.
+const FIT_SEL = '.money .am, .result .am, .kv.total .v, .datenav .d, .row .am';
+function fitText(el, min = 13) {
+  el.style.fontSize = '';
+  let size = parseFloat(getComputedStyle(el).fontSize);
+  while (el.scrollWidth > el.clientWidth + 1 && size > min) { size -= 1; el.style.fontSize = size + 'px'; }
+}
+function fitAll() { $$(FIT_SEL).forEach((el) => fitText(el)); $$('.input.big').forEach((el) => fitText(el, 16)); }
+let fitQueued = false;
+const queueFit = () => { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitAll(); }); };
+new MutationObserver(queueFit).observe(document.body, { childList: true, subtree: true, characterData: true });
+document.addEventListener('input', (e) => { if (e.target.matches && e.target.matches('.input.big')) fitText(e.target, 16); queueFit(); });
+window.addEventListener('resize', queueFit);
 const setTitle = (t) => ($('#title').textContent = t);
 const view = (html) => ($('#view').innerHTML = html);
 
