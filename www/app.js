@@ -1041,8 +1041,8 @@ function viewSettings() {
   view(`
     <div class="card"><h3>💾 สำรองข้อมูล</h3>
       <p class="hint" style="margin:0 0 6px"><b>สำรองอัตโนมัติในเครื่อง:</b> ${!isNative ? 'ใช้ได้เฉพาะในแอพ Android' : !S.autoBackup ? 'จะเริ่มหลังบันทึกรายการแรก' : S.autoBackup.ok ? (() => { const d = new Date(S.autoBackup.at); return `ล่าสุด ${thDate(isoOf(d))} ${pad(d.getHours())}:${pad(d.getMinutes())} น.`; })() : 'บันทึกไม่สำเร็จ ลองอนุญาตให้แอพเข้าถึงไฟล์'}</p>
-      <p class="hint" style="margin:0 0 10px">ไฟล์อยู่ในโฟลเดอร์ <b>Documents › BuncheeMaiyang</b> ของมือถือ อยู่รอดแม้ลบแอพ แต่ถ้ามือถือหายหรือเสีย ไฟล์ก็หายด้วย จึงควรกด "ส่งออกไฟล์สำรอง" ส่งเข้า LINE หรือ Google Drive ทุกสัปดาห์ด้วย</p>
-      <p class="hint" style="margin:0 0 10px">ส่งออกเข้า LINE/Drive ล่าสุด: <b>${S.lastBackup ? thDate(S.lastBackup) : 'ยังไม่เคย'}</b></p>
+      <p class="hint" style="margin:0 0 10px">ไฟล์อยู่ในโฟลเดอร์ <b>Documents › BuncheeMaiyang</b> ของมือถือ อยู่รอดแม้ลบแอพ แต่ถ้ามือถือหายหรือเสีย ไฟล์ก็หายด้วย จึงควรกด "ส่งออกไฟล์สำรอง" แล้วเลือก <b>Drive</b> (Google Drive) ทุกสัปดาห์ด้วย ไม่แนะนำ LINE เพราะไฟล์ในแชทหมดอายุ</p>
+      <p class="hint" style="margin:0 0 10px">ส่งออกไฟล์สำรองล่าสุด: <b>${S.lastBackup ? thDate(S.lastBackup) : 'ยังไม่เคย'}</b></p>
       <button class="btn" id="bk">ส่งออกไฟล์สำรอง</button>
       <label class="btn secondary mt" style="display:flex;align-items:center;justify-content:center">นำเข้าไฟล์สำรอง<input type="file" id="imp" hidden></label>
     </div>

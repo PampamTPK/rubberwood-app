@@ -226,3 +226,47 @@ select.input { appearance: auto; }
 .vbar { display: flex; gap: 10px; padding: 10px 14px calc(14px + var(--safe-bottom)); background: #111; }
 .vbar button { flex: 1; height: 54px; border-radius: 12px; border: 0; background: #2a2a2a; color: #fff; font-size: 24px; cursor: pointer; }
 .vbar .vclose { flex: 2; background: var(--brand); font-size: 20px; font-weight: 700; }
+
+/* ---------- fit every screen size ----------
+   Sizes scale with the screen width between a small phone (~320px) and a large one,
+   and nothing in the fixed bars is allowed to wrap, so the buttons never change height or move. */
+body { font-size: clamp(16px, 4.6vw, 19px); }
+.topbar h1 { font-size: clamp(18px, 5.4vw, 22px); }
+.big-btn { height: auto; min-height: 60px; padding: 8px 6px; font-size: clamp(18px, 5.6vw, 23px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tabbar a { white-space: nowrap; font-size: clamp(13px, 3.8vw, 15px); }
+.datenav .d { flex: 1; min-width: 0; padding: 0 6px; font-size: clamp(16px, 4.8vw, 20px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.datenav button { flex: none; }
+.money .am { font-size: clamp(24px, 7.6vw, 32px); overflow-wrap: anywhere; }
+.money.net .am { font-size: clamp(26px, 9vw, 38px); }
+.money-row .money .am { font-size: clamp(18px, 5.6vw, 26px); }
+.result .am { font-size: clamp(24px, 7.6vw, 32px); overflow-wrap: anywhere; }
+.input.big { font-size: clamp(26px, 8vw, 34px); }
+.choice { font-size: clamp(16px, 4.8vw, 20px); }
+.row .am { flex: none; }
+.row .grow, .kv .k { min-width: 0; }
+.kv .v { overflow-wrap: anywhere; }
+.sheet { max-height: 92dvh; }
+
+/* small phones */
+@media (max-width: 350px) {
+  main { padding: 10px 10px; }
+  .sheet { padding-left: 12px; padding-right: 12px; }
+  .actionbar { gap: 8px; padding: 8px 10px; }
+  .choice-grid { gap: 8px; }
+  .choice { min-height: 76px; padding: 10px 6px; }
+  .two { flex-wrap: wrap; }
+  .two > * { flex: 1 1 120px; }
+  .wrow input { width: 96px; }
+}
+/* short screens: keep more of the list visible above the buttons */
+@media (max-height: 640px) {
+  .big-btn { min-height: 52px; }
+  .tabbar { height: calc(60px + var(--safe-bottom)); }
+  .actionbar { bottom: calc(60px + var(--safe-bottom)); }
+  body { padding-bottom: calc(140px + var(--safe-bottom)); }
+}
+/* tablets: keep the bars as wide as the content */
+@media (min-width: 700px) {
+  .actionbar, .tabbar { left: 50%; right: auto; width: 640px; transform: translateX(-50%); }
+  .tabbar { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+}

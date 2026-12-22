@@ -38,9 +38,7 @@ jobs:
         run: |
           sh build.sh
           npx cap add android
-          # Location permission for saving the plot's GPS position
-          sed -i 's#<application#<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <application android:requestLegacyExternalStorage="true"#' android/app/src/main/AndroidManifest.xml
-          grep -c ACCESS_FINE_LOCATION android/app/src/main/AndroidManifest.xml
+          sh android-tweaks.sh
           npx @capacitor/assets generate --android \
             --iconBackgroundColor '#2f6b3a' --iconBackgroundColorDark '#2f6b3a' \
             --splashBackgroundColor '#f4f2ec' --splashBackgroundColorDark '#f4f2ec'
